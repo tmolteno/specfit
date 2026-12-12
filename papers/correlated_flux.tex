@@ -1,0 +1,565 @@
+\documentclass[fleqn,usenatbib]{mnras}
+
+% MNRAS is set in Times font. If you don't have this installed (most LaTeX
+% installations will be fine) or prefer the old Computer Modern fonts, comment
+% out the following line
+\usepackage{newtxtext,newtxmath}
+% Depending on your LaTeX fonts installation, you might get better results with one of these:
+%\usepackage{mathptmx}
+%\usepackage{txfonts}
+
+% Use vector fonts, so it zooms properly in on-screen viewing software
+% Don't change these lines unless you know what you are doing
+\usepackage[T1]{fontenc}
+
+% https://www.narrabri.atnf.csiro.au/observing/users_guide/html_old_20090512/Flux_Density_Measurements.html
+
+\DeclareRobustCommand{\VAN}[3]{#2}
+\let\VANthebibliography\thebibliography
+\def\thebibliography{\DeclareRobustCommand{\VAN}[3]{##3}\VANthebibliography}
+
+
+%%%%% AUTHORS - PLACE YOUR OWN PACKAGES HERE %%%%%
+
+\usepackage{graphicx}	% Including figure files
+\usepackage{amsmath}	% Advanced maths commands
+\usepackage{amssymb}	% Extra maths symbols
+\usepackage{listings}
+\usepackage{subcaption}
+\usepackage{longtable}
+
+\lstset{language=Python, basicstyle=\ttfamily\footnotesize}
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+%%%%% AUTHORS - PLACE YOUR OWN COMMANDS HERE %%%%%
+\newcommand{\orcid}[1]{\href{https://orcid.org/#1}{\includegraphics[width=8pt]{orcid.png}}}
+
+\title[Correlation in Flux Calibrators]{Correlation Structure in Flux-Density Calibrator Models}
+
+% The list of authors, and the short list which is used in the headers.
+% If you need two or more lines of authors, add an extra line using \newauthor
+\author[T. Molteno]{
+Timothy C.A. Molteno \orcid{0000-0002-2022-0380}$^{1}$\thanks{E-mail: tim@physics.otago.ac.nz} \\
+% List of institutions
+$^{1}$Department of Physics, University of Otago, Box 56, Dunedin 9016, New Zealand}
+
+% These dates will be filled out by the publisher
+\date{Accepted 2023 November 12. Received 2023 November 10; in original form 2023 October 18}
+
+% Enter the current year, for the copyright statements etc.
+\pubyear{2023}
+
+% Don't change these lines
+\begin{document}
+\label{firstpage}
+\pagerange{\pageref{firstpage}--\pageref{lastpage}}
+\maketitle
+
+% Abstract of the paper
+\begin{abstract}
+Astronomical radio-interferometric imaging typically uses published observations of standard flux-calibrator sources to calibrate the spectral response of the instrument. The spectra of standard flux-calibrator sources are usually provided as polynomial models of flux-density as a function of frequency. In this paper we show that there is significant covariance in these polynomial coefficients, and that failing to take this into account leads to significantly larger variance when sampling from the polynomial models. This paper presents polynomial models of calibrator sources that include the covariance structure of the coefficients which are computed using Markov Chain Monte Carlo sampling. In addition a data-free inference technique is presented that can be used estimate the covariance structure from a simple polynomial model when access to the original data are not available. This data-free technique is compared with estimates of covariance calculated from original observation data. The data-free technique is shown to provide reasonable agreement with covariances calculated from source data. A python package  is described that implements this inference, and a catalogue of common flux-calibrator models including covariance is provided. We suggest that when polynomial models of flux-calibrators are used as priors in a Bayesian context, then taking this correlation structure into account will lead to significantly reduced posterior variance. 
+\end{abstract}
+
+% Select between one and six entries from the list of approved keywords.
+% Don't make up new ones.
+\begin{keywords}
+interferometery -- calibration -- radio-astronomy
+\end{keywords}
+
+% The issue of the flux ranges in Figure 4.  But ... I do note that that the preceding point (on variance of 2.5) is answered, and the answer does cover the point in question.  I still think the Figure caption should make a comment on this, as many readers look at the figures before reading the text.  
+
+% I agree with the reviewer here, and I have added a sentence to the figure caption commenting on what the Figure shows.
+
+% The issue of extrapolation beyond the fitted range remains unanswered.  I'd be happy with a rewording which says something to the effect that it is dangerous (or unadvised, or some such) to extrapolate beyond the fitted range. 
+
+% I have added a sentence indicating that great caution should be shown if these models are used to extrapolate to frequencies outside the range of the original data.
+
+
+\section{Introduction}
+
+Typically, the calibration-phase of aperture-synthesis imaging requires an external calibration source. During observation, the telescope alternates between observation of the target and observation of a calibration source~\cite{thompson2017interferometry}.  Measurements made of the calibration source are then used to calibrate the response of the instrument. Advances in calibration techniques~\cite{hamaker1996understanding, noordam2010meqtrees, smirnov2011revisiting} have contributed significantly to increases in the sensitivity of radio telescopes. Recent developments in radio-astronomy calibration and imaging algorithms~\cite{lochner2015bayesian, junklewitz2016resolve, arras2019unified, arras2021comparison} have begun to quantify the uncertainty in the posterior sky, and quantifying the uncertainties in the inputs to the algorithms (priors) is now important. In this paper we consider specifically uncertainty estimates for the spectral models of calibration sources that are used as part of the calibration process.
+
+
+The spectral models of standard calibration-sources are typically calculated from careful measurements, and are published in catalogues as polynomial models~\cite{baars1977absolute, perley2013accurate, perley2017accurate}. These models are a polynomial fit of spectral flux density, $\log S $, as a function of the logarithm of normalized frequency, $\nu' \equiv \frac{\nu}{\nu_0}$.
+%\footnote{The scaled representations $S = I_0 \exp\left(a_1 \log(\nu') + a_2 \log(\nu')^2 + \ldots \right)$ appears to be used by SARAO. This is equivalent, since $ \log S = \log(I_0) + a_1 \log(\nu') + a_2 \log(\nu')^2 + \ldots $. In other words $ a_0 = \log(I_0) $.}
+\begin{equation}
+    \log S(\nu') = a_0 + a_1 \log(\nu') + a_2 \log(\nu')^2 + \ldots
+    \label{eqn:forward_map}
+\end{equation}
+Note that for the rest of this article, frequencies are unless otherwise stated, normalized to 1.0 GHz, i.e. we make the choice of $\nu_0 = 1.0 \times 10^9$ Hz. In addition, we should make explicit that in all cases $\log$ refers to the {\em natural logarithm}.
+Figure~\ref{fig:calib_spec} shows the polynomial model spectrum of the southern-sky calibration source J1939-6342~\cite{reynolds1994revised}.  Unfortunately the correlation structure of the flux-density model parameters is typically not provided in the standard calibration source catalogues~\cite{reynolds1994revised, perley2013accurate, perley2017accurate}. 
+
+\begin{figure}
+    \centering
+    \includegraphics[width=\linewidth]{source_original_spectrum.pdf}
+    \caption{Typical flux calibrator spectrum. In this case from the southern-sky calibrator J1939-6342.}
+    \label{fig:calib_spec}
+\end{figure}
+
+If the polynomial coefficients are assumed to be independent, then sampling from the spectral model results in flux samples that have an artificially large variance. Figure~\ref{fig:posterior_spectrum_model_j1939} shows samples drawn from a spectrum of the flux-calibrator J1939-6342 both with, and without including covariance. It shows that ignoring covariance throws away a significant amount of spectral information.
+
+
+\begin{figure}
+    \centering
+    \includegraphics[width=\linewidth]{posterior_spectrum_model_j1939.pdf}
+    \caption{PDF of the model spectrum for J1939-6342 drawn from samples of the multivariate Gaussian approximation generated from the samples of polynomial coefficients taken from the MCMC chain. Far greater variance is present when the off-diagonal elements of the covariance are not taken into account. }
+    \label{fig:posterior_spectrum_model_j1939}
+\end{figure}
+
+
+In this we paper re-derive the polynomial spectral model including the covariance structure from the original data for several widely-used calibrator sources, including one in the Southern Sky (J1939-6342) and several in the Northern sky. 
+% Recent studies suggest that 3C286 consists of two very-closely spaced sources, one with a peaked spectrum, and another with a steep spectral index~\cite{an2017parsec}. 
+We then describe a procedure for inferring the covariance structure from a polynomial model alone (without access to the original observations) using a technique called data-free inference. We apply data-free inference applied to a standard southern-sky calibrator J1939-6342~\cite{reynolds1994revised}, and compare the results to the correlation structure of the true-posterior obtained from inference of the calibrator model parameters directly from the original measurements. We also present, in Appendix~\ref{appendix:catalogue} a revised table of calibrator model parameters with covariance structure re-derived from original measurements.
+
+
+\section{Methods}
+
+We describe two methods to determine the polynomial coefficients for a spectral model. Ideally this is done by returning to the original data and inferring the covariance structure directly. This method is described in Section~\ref{sec:original_data_analysis}. 
+
+In cases where original data are not available, with some reasonable assumptions,  data-free inference~\cite{osti_1013797} can be used to estimate the covariance structure of a polynomial model. Data-free inference requires assumptions about the accuracy of the polynomial model, but given these assumptions, it can be used automatically to post-process existing flux-calibrator spectral models and derive an estimate of the covariance of the polynomial coefficients. This method is described in Section~\ref{sec:data_free_inference}.
+
+\subsection{Bayesian inference of polynomial model from original data}
+\label{sec:original_data_analysis}
+If original data are available, we use a Markov-Chain-Monte-Carlo (MCMC) algorithm to infer the posterior PDF of the model parameters directly from the original data. 
+The use Bayesian methods for estimating model parameters has several advantages, including the use of robust likelihoods that are less sensitive to outliers (see Section~\ref{sec:likelihood}). However, standard polynomial fitting software can also provide a full correlation matrix. Bayesian methods have some advantages~\cite{carlin2008bayesian, sharma2017markov}. One advantage allows the use of robust likelihoods to manage potential outliers in data. Another advantage is that the posterior probability of the parameters can be of interest, and it is not necessary to assume that these are Gaussian. It is expected that in most cases the results of Bayesian methods will be similar, and other sources of error will typically be more significant than the choice of curve fitting software. Figure~\ref{fig:non_gaussian_posterior} shows an example where the posterior parameter distribution obtained from Bayesian methods has interesting structure.
+
+\begin{figure}
+\includegraphics[width=\linewidth]{J0133_posterior_pairs.pdf}
+\caption{Posterior PDF of parameters for the calibration source J0133-3629, showing non-Gaussian parameter distributions.}
+\label{fig:non_gaussian_posterior}
+\end{figure}
+
+\subsubsection{Choice of prior distribution}
+\label{sec:priors}
+To perform a Bayesian inference of the polynomial model, we need a suitable uninformative prior distribution that does not constrain the results. The exact choice of priors are not important provided they are uninformative~\cite{price2002uninformative}, and we choose broad Gaussian priors on the coefficients with a mean of zero, and a variance arbitrarily chosen to be 2.5. We can validate this choice of 2.5 by plotting the prior-predictive density -- shown in Figure~\ref{fig:prior_predictive}. This shows a very large range of possible spectra are possible, far exceeding the expected range, and thus the results of inference will not be significantly constrained by the priors. 
+
+\begin{figure}
+    \centering
+    \includegraphics[width=\linewidth]{original_prior_predictive.pdf}
+    \caption{Prior predictive checks for the spectra obtained from Gaussian priors of the polynomial coefficients. This figure shows the spectra for 50 samples randomly drawn from the prior distributions of the polynomial coefficients. The polynomial spectrum of J1939-6342 is shown in blue. The wide range of possible flux values, indicates that the results of inference will not be significantly constrained by the choice of priors.}
+    \label{fig:prior_predictive}
+\end{figure}
+
+\subsubsection{Likelihood}
+\label{sec:likelihood}
+The likelihood choice is influenced by several factors. In particular, we wish the inference to be robust to potential outliers. Figure~\ref{fig:J0133-3629} shows the spectral measurements for the calibration source J0133-3629 with error-bars showing estimated errors. Clearly a smooth polynomial model can not pass through all these points, and under these circumstances a long-tailed robust likelihood will be needed~\cite{o2012bayesian}. Assuming that the measurement errors are independent, we choose a Student's t-distribution for the likelihood of the data given the model parameters $\mathbf{a} \equiv {a_i}$, which are the coefficients of the polynomial model for the log of spectral flux density (Equation~\ref{eqn:forward_map}), i.e.,
+\begin{equation}
+    \mathcal{L}(S(\nu_i) | \mathbf{a}) = \prod_i^N \mathcal{N}\left(S(\nu, \mathbf{a})-\mu_i, \sigma_i^2 \right),
+\end{equation}
+where $\mathcal{N}(\mu, \sigma^2)$ represents the Gaussian distribution with mean $\mu$ and variance $\sigma$. The variance, $\sigma_i^2$ is provided by the estimated measurement errors in each of the $N$ original measurements $\mu_i$. 
+Bayes' Rule for conditional probability then provides us with an estimate of the probability of the model parameters given the observations.
+
+\begin{figure}
+\includegraphics[width=\linewidth]{J0133_data.pdf}
+\caption{Spectral observations for the calibration source J0133-3629 showing outliers at lower frequencies. Data are from~\protect\cite{perley_private_data}. Error-bars indicate the estimated uncertainty in the measurements. The low-frequency observations have an estimated errors between 0.2\%  and 1\%.}
+\label{fig:J0133-3629}
+\end{figure}
+
+\subsubsection{Markov Chain Sampling}
+
+A Markov Chain Monte-Carlo (MCMC) technique is used to infer the posterior PDF of the model parameters given the measurements $P(a | \mu_i)$. This is specifically done using Automatic Differentiation Variational Inference~\cite{kucukelbir2017automatic} (ADVI). The order of the model was chosen to match that provided in the original data, and as described in Section~\ref{sec:priors} priors for the model parameters were chosen to be zero-mean Gaussian random variables with a $\sigma = 2.5$.  A Markov chain is then computed, typically drawing 5000 samples. Finally, samples of the polynomial coefficients are drawn from the Markov chain, and the statistics of the distribution of polynomial coefficients are calculated from these samples. In particular, we calculate the mean coefficients, as well as the covariance and correlation matrix for the coefficients.
+
+
+
+\subsection{Data-Free Inference}
+\label{sec:data_free_inference}
+
+If original data are not readily available, data-free inference~\cite{osti_1013797, berry2012data} can be used to estimate, with some assumptions, the covariance structure of a polynomial model without access to the original data. The technique is as follows:
+\begin{enumerate}
+\item Assume that the polynomial model provides a likelihood, of the spectral-data $S(\nu)$ given the coefficients $\{a_i\}$. 
+\item Generate synthetic data from the polynomial model (see Figure~\ref{fig:synthesized_data_j1939} for example).
+\item Then use a MCMC to infer the posterior PDF of the model parameters.
+\end{enumerate}
+
+Data-free inference requires an estimate of the accuracy of the polynomial model. This estimate is then used to generate synthetic data as if measurements had been taken. The number of measurements to take is also a choice. The inference then proceeds as if these measurements were real, and as with inference from original data (previous section),  samples of the polynomial coefficients are drawn from the Markov chain, and the mean coefficients, as well as the covariance and correlation matrix for the coefficients are calculated from these samples. 
+
+
+
+
+\subsection{The Specfit Python package}
+
+The methods outlined in the two previous sections have been implemented in Python, and are available under the GPL v3.0 open-source license as the \lstinline!specfit! package~\cite{Molteno_Specfit_Package}. 
+This package is available in the python package repository. This package contains two primary functions, one (\lstinline!data_inference!), for performing inference from observational data, and another (\lstinline!datafree_inference!) for performing data-free inference from a polynomial model.
+
+
+Example usage of the \lstinline!specfit! package, in this case inferring the covariance structure from raw data for the source J1939-6342, is shown below:
+\begin{lstlisting}[language=Python, basicstyle=\ttfamily\footnotesize]
+import specfit as sf
+
+# Data from J.E. Reynolds for J1939-6342
+f = [4.08e+08,8.430e+08,1.380e+09,1.413e+09,
+    1.612e+09,1.66e+09, 1.665e+09,2.295e+09,
+    2.378e+09,4.80e+09,4.80e+09,4.835e+09,
+    4.85e+09,8.415e+09,8.42e+09,8.64e+09,8.64e+09]
+mu = [6.24, 13.65, 14.96, 14.87, 14.47, 14.06,
+    14.21, 11.95, 11.75, 5.81, 5.76, 5.72, 5.74,
+    2.99, 2.97, 2.81, 2.81]
+sigma = [0.312 ,0.6825,0.748 ,0.7435,0.7235,0.703,
+    0.7105, 0.5975, 0.5875, 0.2905, 0.288, 0.286,
+    0.287, 0.1495, 0.1485, 0.1405, 0.1405]
+names, stats, a_cov, a_corr, idata = \
+    sf.spectral_inference("J1939-6342", freq=f, 
+        mu=mu, sigma=sigma, order=4, nu0=1.0e9)
+\end{lstlisting}
+
+In the code above, the variables \lstinline!mu! and \lstinline!sigma! are the original data values, and their uncertainty as reported in the original paper~\cite{reynolds1994revised}.
+
+
+\section{Results}
+
+We will highlight results from two standard calibrator sources. The first source chosen is the southern-sky calibrator, J1939-6342. The second source is J1331+305 also known as 3C286\footnote{3C286 is much more complicated than simply two points of emission (R. Perley, private communication) -- there is a steep-spectrum jet, and two separated 'spots' other than the nuclear region.  Precise models of these components (one for each spectral band) are available in both AIPS and CASA.}, a calibration source that is visible both from the northern and southern hemispheres. A larger table of results for some widely used calibration sources is shown in Appendix~\ref{appendix:catalogue}.
+
+The original spectral observation data from J1939-6342 and 3C286 are shown in Figure~\ref{fig:measurements_j1939} and Figure~\ref{fig:measurements_3c286} respectively.
+Using the \lstinline!specfit! package, we draw 5000 posterior samples for the polynomial coefficients. From these posterior samples, pair plots show how individual coefficients are correlated Figure~\ref{fig:pairs_j1939} and Figure~\ref{fig:pairs_3c286}.  Finally from the polynomial model, and the covariance matrix, samples of the posterior spectra are shown in Figure~\ref{fig:posterior_pdf_j1939} and Figure~\ref{fig:posterior_pdf_3c286}. These images provide some idea of the posterior probability distribution of the model spectra for each of these sources, and show increased uncertainty in regions where there are gaps in the observations.
+
+Point estimates for the coefficients, and the corresponding correlation matrix for both these sources are calculated from the MCMC samples, these are shown in the appropriate entries in Table~\ref{tab:catalogue_original}. 
+
+Appendix~\ref{appendix:catalogue} contains a catalogue of standard calibrator source modes calculated using the \lstinline!specfit! package from the original data used for the standard catalogues~\cite{perley2013accurate, perley2017accurate} these data were kindly provided~\cite{perley_private_data}.
+
+
+
+% \begin{table}
+% 	\centering
+% 	\caption{Point-estimates (mean, $\mu$ and standard-deviation, $\sigma$) for the model-parameters for J1939-6342.}
+% 	\label{tab:point_estimates_j1939}
+% \begin{tabular}{r|rrrrr}
+%     \hline
+%     & $a_0$ & $a_1$ & $a_2$ & $a_3$ & $a_4$ \\
+%     \hline
+%     $\mu$ & 1.173 & -0.1618 & -1.431 & 0.4591 & 0.1956 \\
+%     $\sigma$ & 0.003504 & 0.0286 & 0.04544 & 0.1064 & 0.1413 \\
+%     \hline
+% \end{tabular}
+% \end{table}
+
+% % Example table
+% \begin{table}
+% 	\centering
+% 	\caption{Covariance matrix for the fourth-order polynomial model for J1939-6342.}
+% 	\label{tab:correlation}
+% \begin{tabular}{r|rrrrr}
+%     \hline
+%     & $a_0$ & $a_1$ & $a_2$ & $a_3$ & $a_4$ \\
+%     \hline
+%     $a_0$ & 0.000195 & -7.48e-06 & -2.18e-05 & 1.57e-05 & -1.64e-06 \\
+%     $a_1$ & -7.48e-06 & 7.21e-06 & -1.49e-06 & -9.32e-06 & 4.51e-06 \\
+%     $a_2$ & -2.18e-05 & -1.49e-06 & 6.38e-06 & -7.93e-07 & -1.28e-06 \\
+%     $a_3$ & 1.57e-05 & -9.32e-06 & -7.93e-07 & 1.69e-05 & -7.8e-06 \\
+%     $a_4$ & -1.64e-06 & 4.51e-06 & -1.28e-06 & -7.8e-06 & 4.14e-06 \\
+%     \hline
+% \end{tabular}
+% \end{table}
+
+
+\begin{figure*}
+    \centering
+    \begin{subfigure}[t]{0.5\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{j1939_measurements.pdf}
+        \caption{\label{fig:measurements_j1939}Flux Measurements for J1939-6342 from~\protect\cite{reynolds1994revised}.}
+    \end{subfigure}%
+    \begin{subfigure}[t]{0.5\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{source_3c286_spectrum.pdf}
+        \caption{\label{fig:measurements_3c286}Flux Measurements for 3C286 from \protect\cite{perley2013accurate}.}
+    \end{subfigure}
+    \begin{subfigure}[t]{0.5\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{posterior_pairs_J1939.pdf}
+        \caption{\label{fig:pairs_j1939}Posterior pair plot for the polynomial-fit coefficients for J1939-6342.}
+    \end{subfigure}%
+    \begin{subfigure}[t]{0.5\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{3c286_posterior_pairs.pdf}
+        \caption{\label{fig:pairs_3c286}Posterior pair plot for the polynomial-fit coefficients for 3C286.}
+    \end{subfigure}
+    \begin{subfigure}[t]{0.5\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{posterior_spectrum_J1939.pdf}
+        \caption{\label{fig:posterior_pdf_j1939}Posterior spectrum sampled from the polynomial model of J1939-6342.}
+    \end{subfigure}%
+    \begin{subfigure}[t]{0.5\textwidth}
+        \centering
+        \includegraphics[width=\linewidth]{posterior_spectrum_3c286.pdf}
+        \caption{\label{fig:posterior_pdf_3c286}Posterior spectrum sampled from the polynomial model of 3C286.}
+    \end{subfigure}%
+    %\includegraphics[width=0.45\linewidth]{posterior_pairs_J1939.pdf}
+    %\includegraphics[width=0.45\linewidth]{posterior_pairs_3c286.pdf}
+    \caption{MCMC inference of polynomial models from original data. Figures (\subref{fig:measurements_j1939}) and (\subref{fig:measurements_3c286}) show the original data from J1939-6342 and 3C286 respectively.  Figures (\subref{fig:pairs_j1939}) and (\subref{fig:pairs_3c286}) are pair-plots showing the correlation structure of the posterior estimates of the polynomial coefficients for J1939-6342 and 3C286. Figures (\subref{fig:posterior_pdf_j1939}) and (\subref{fig:posterior_pdf_3c286}) show the posterior PDF of the model spectra drawn from samples of the posterior distribution of polynomial coefficients taken from the MCMC chain. Greater variance is evident in regions where there are fewer original data samples.}
+    \label{fig:results_overall}
+\end{figure*}
+
+
+
+\subsection{Data-free inference}
+
+Both the data, and a polynomial fit to the data are provided by Reynolds et al for the source J1939-6342~\cite{reynolds1994revised}. The author notes that the polynomial model was fitted to the data after giving all values equal weight. Using the specfit package, we apply data-free inference to the polynomial coefficients for J1939-6342. Figure~\ref{fig:synthesized_data_j1939} shows an example of some data synthesized from the polynomial model (and an estimate of its accuracy), and Figure~\ref{fig:data_free_pairs_j1939} shows the data-free posterior pair plot for the coefficients.
+
+\begin{figure}
+    \centering
+    \includegraphics[width=\linewidth]{synthesized_data_j1939.pdf}
+    \caption{Synthetic data generated from the polynomial model for the spectrum of J1939-6342.}
+    \label{fig:synthesized_data_j1939}
+\end{figure}
+
+\begin{figure}
+    \centering
+    \includegraphics[width=\linewidth]{data_free_pairs_j1939.pdf}
+    \caption{Pair plots showing the correlation structure of the data-free posterior estimates of the model parameters for J1939-6342.}
+    \label{fig:data_free_pairs_j1939}
+\end{figure}
+
+
+
+% \subsection{A northern-sky calibrator: 3C286}
+% % https://science.nrao.edu/facilities/vla/docs/manuals/obsguide/calibration#BandpassDelayCal\textbf{}
+
+
+% Pick the standard calibrator as suggested by the VLA folk. This is 3C286. After drawing 5000 posterior samples, The posterior mean and standard deviation are shown in Table~\ref{tab:point_estimates_3c286}. These agree well with the values provided by~\cite{perley2013accurate}, of 
+
+% \begin{table}
+% 	\centering
+% 	\caption{Point estimates of the mean, $\mu$, and standard-deviation, $\sigma$, from the MCMC inferred coefficients of the third-order polynomial model for 3C286. The fitted coefficients from~\protect\cite{perley2013accurate}, are shown as $\mu_{PB}$, and $\sigma_{PB}$ respectively.}
+% 	\label{tab:point_estimates_3c286}
+% \begin{tabular}{r|rrrr}
+%     \hline
+%     & $a_{0}$ & $a_{1}$ & $a_{2}$ & $a_{3}$ \\
+%     \hline
+%     $\mu$ & 1.2550 & -0.4493 & -0.1964 & 0.0442 \\
+%     $\sigma$ & 0.0039 & 0.0115 & 0.0162 & 0.0070 \\
+%     \hline
+%     $\mu_{PB}$ & 1.2515 & -0.4605 & -0.1715  & 0.0336 \\
+%     $\sigma_{PB}$ & 0.0048 & 0.0163 & 0.0208 & 0.0082 \\
+%     \hline
+% \end{tabular}
+% \end{table}
+
+
+% \begin{table}
+% 	\centering
+% 	\caption{Data-free covariance matrix for the third-order polynomial model for 3C286.}
+% 	\label{tab:covariance_3c286}
+% \begin{tabular}{rrrr}
+%     \hline
+%     a[0] & a[1] & a[2] & a[3] \\
+%     \hline
+%     1.712e-05 & -3.258e-05 & 1.526e-05 & -4.163e-07 \\
+%     -3.258e-05 & 0.0001382 & -0.0001588 & 5.441e-05 \\
+%     1.526e-05 & -0.0001588 & 0.0002454 & -0.0001001 \\
+%     -4.163e-07 & 5.441e-05 & -0.0001001 & 4.45e-05 \\
+%     \hline
+% \end{tabular}
+% \end{table}
+
+% \begin{table}
+% 	\centering
+% 	\caption{Correlation matrix for the third-order polynomial model for 3C286.}
+% 	\label{tab:correlation_3c286}
+% \begin{tabular}{rrrr}
+%     \hline
+%     a[0] & a[1] & a[2] & a[3] \\
+%     \hline
+%     1 & -0.6696 & 0.2354 & -0.01508 \\
+%     -0.6696 & 1 & -0.8624 & 0.6937 \\
+%     0.2354 & -0.8624 & 1 & -0.9578 \\
+%     -0.01508 & 0.6937 & -0.9578 & 1 \\
+%     \hline
+% \end{tabular}
+% \end{table}
+
+
+
+
+
+\section{Discussion \& Conclusions}
+
+The use of polynomial models for the spectra of flux-calibrators, while widely done, should be done with caution as there are large correlations between the polynomial parameters. Ignoring these correlations can cause significantly biased results, as shown in Figure~\ref{fig:posterior_spectrum_model_j1939}. We have described two techniques for determining the covariance structure of spectral models. The first, inference from original data using MCMC, produces coefficients that are in close agreement with the published polynomial coefficients. Figure~\ref{fig:model_comparison} shows that within the spectral range modelled the difference in between MCMC polynomial coefficients and the original coefficients is small. 
+
+
+An important choice that is made by the user is the order, $N$, of the polynomial model. In this work we have retained the choice made by the original authors. In principle, it is possible to use an appropriate criterion based on the data itself to choose the polynomial model order. Table~\ref{tab:marginal_likelihood} shows one potential criterion, the marginal likelihood~\cite{wood2011fast} estimated using Sequential Monte-Carlo (SMC) sampling~\cite{kantas2009overview} for the calibration sources in~\cite{perley2017accurate}.  With a few exceptions, the values of $N$ chosen agree with the order that minimizes the marginal likelihood.
+
+
+
+\begin{table*}
+	\centering
+	\caption{SMC estimates of the marginal likelihood of the model vs order for various sources. Column $N$ is the polynomial order chosen by the original catalogue authors. $B_n$ is the log-marginal likelihood corresponding to the $n$-th order polynomial model. The maximum value of $B_n$ is shown in bold. }
+	\label{tab:marginal_likelihood}
+\begin{tabular}{l|rrrrrrr}
+    \hline
+    Source & range (GHz) & $N$ &  $B_2$ & $B_3$ & $B_4$ & $B_5$ & $B_6$ \\
+    \hline
+
+%%%%% Processing J0133
+J0133-3629 & 0.23-2.95 &  3
+&  -110.12 &  -109.25 &  -112.94 &  -106.62 &  \bf{-105.20} \\
+%%%%% Processing For_A
+J0322-3712 & 0.23-0.47 &  2
+&  \bf{-76.33} &  -78.51 &  -79.34 &  -80.97 &  -81.06 \\
+%%%%% Processing 3C48
+J0137+3309 & 0.07-48.06 &  4
+&  -299.39 &  -83.27 &  \bf{-23.43} &  -48.29 &  -48.08 \\
+%%%%% Processing 3C123
+J0437+2940 & 0.07-48.06 &  5
+&  -306.64 &  \bf{-55.50} &  -57.77 &  -68.05 &  -92.77 \\
+%%%%% Processing J0444
+J0444-2809 & 0.23-1.81 &  3
+&  -34.87 &  \bf{-14.56} &  -18.78 &  -20.05 &  -21.72 \\
+%%%%% Processing 3C138
+J0521+1638 & 0.23-48.06 &  5
+&  -251.36 &  -31.81 &  \bf{-1.49} &  -3.51 &  -9.80 \\
+%%%%% Processing PicA
+J0519-4546 & 0.23-3.67 &  3
+&  -78.23 &  -78.78 &  \bf{-75.85} &  -77.69 &  -103.07 \\
+%%%%% Processing 3C144
+J0534+2200 & 0.07-3.67 &  4
+&  -118.64 &  -121.54 &  \bf{-109.46} &  -117.34 &  -124.89 \\
+%%%%% Processing 3C147
+J0542+4951 & 0.07-48.06 &  6
+&  -298.35 &  -148.58 &  -53.16 &  \bf{-50.70} &  -78.24 \\
+%%%%% Processing 3C196
+J0813+4813 & 0.07-48.06 &  5
+&  -300.45 &  -27.16 &  -37.90 &  \bf{-19.88} &  -43.17 \\
+%%%%% Processing 3C218
+J0918-1205 & 0.07-16.56 &  5
+&  -150.04 &  -89.04 &  -81.47 &  \bf{-75.35} &  -88.47 \\
+%%%%% Processing 3C274
+J1230+1223 & 0.07-2.05 &  3
+&  -95.37 &  \bf{-79.11} &  -85.55 &  -91.43 &  -97.45 \\
+%%%%% Processing 3C286
+J1331+3030 & 0.07-48.06 &  4
+&  -322.84 &  -69.95 &  \bf{-12.87} &  -50.88 &  -52.91 \\
+%%%%% Processing 3C295
+J1411+5212 & 0.07-48.06 &  5
+&  -414.80 &  -78.38 &  -66.04 &  \bf{-31.79} &  -126.79 \\
+%%%%% Processing 3C348
+J1651+0459 & 0.23-11.06 &  3
+&  -133.08 &  \bf{-49.11} &  -56.52 &  -58.68 &  -67.48 \\
+%%%%% Processing 3C353
+J1720-0058 & 0.07-3.67 &  4
+&  -68.26 &  -73.57 &  -70.53 &  \bf{-62.64} &  -68.84 \\
+%%%%% Processing 3C380
+J1829+4844 & 0.07-48.06 &  6
+&  -196.49 &  -110.89 &  -146.14 &  -89.78 &  \bf{-75.91} \\
+%%%%% Processing 3C405
+J1959+4044 & 0.07-11.06 &  5
+&  -332.07 &  \bf{-157.81} &  -164.50 &  -162.72 &  -167.19 \\
+%%%%% Processing 3C444
+J2214-1701 & 0.23-11.06 &  4
+&  -95.50 &  -59.93 &  \bf{-25.35} &  -33.16 &  -37.17 \\
+%%%%% Processing 3C461
+J2323+5848 & 0.07-3.67 &  4
+&  -144.76 &  -152.28 &  \bf{-138.28} &  -141.88 &  -180.47 \\
+
+\end{tabular}
+\end{table*}
+
+% Section 4, lines 35 and beyond.  Some extrapolation outside the frequency range of the data would surely be safe -- is it possible to give an estimate of how far one could safely assume the values are good to within some level of accuracy? 
+
+% The issue of extrapolation beyond the fitted range remains unanswered.  I'd be happy with a rewording which says something to the effect that it is dangerous (or unadvised, or some such) to extrapolate beyond the fitted range.   
+
+% I have added a sentence indicating that great caution should be shown if these models are used to extrapolate to frequencies outside the range of the original data.
+
+ A table of some widely-used flux calibrators, with polynomial coefficients, covariances and correlation matrices are shown in Appendix~\ref{appendix:catalogue}. It must also be carefully considered that the range of validity of the polynomial model must be taken into account. Great caution should be shown if these models are used to extrapolate to frequencies outside the range of the original data. The second column in the catalogue in Appendix~\ref{appendix:catalogue} indicates the spectral range over which the polynomial model can be considered valid.
+
+\begin{figure}
+    \centering
+    \includegraphics[width=\linewidth]{model_comparison.pdf}
+    \caption{Comparison of the original polynomial for J1939-6342 of Reynolds with the model inferred from original data that is presented here.}
+    \label{fig:model_comparison}
+\end{figure}
+
+
+ In addition the MCMC inference from original data yields an estimate of the covariance structure for these models. The covariance structure is visible in posterior-pair plots (Figures~\ref{fig:pairs_j1939} and~\ref{fig:pairs_3c286}) which show that some of the coefficients are highly correlated. Referring to Table~\ref{tab:catalogue_original_2} we see for example that, for the source 3C286, the correlation between $a_1$ and $a_3$ is $-0.84$ indicating that these variables are highly anticorrelated. Inspection of the correlation-matrix column in the catalogue of Appendix~\ref{appendix:catalogue}, shows that significant correlations are present between some polynomial coefficients for all of the sources in the catalogue.
+ 
+ Figure~\ref{fig:posterior_pdf_j1939} and Figure~\ref{fig:posterior_pdf_3c286} show 100 samples drawn from the posterior spectrum, at each of a set of discrete frequencies. These are essentially histograms of the spectrum at each frequency. These images provide some idea of the posterior probability distribution of the model spectra for each of these sources, and show increased uncertainty in regions where there are gaps in the observations. This makes scientific sense.
+ 
+\subsection{Comparison to posteriors inferred from original data}
+
+Data-free inference produces results that are in broad agreement with inference from original data. The posterior-pair plots for the inferred polynomial coefficients show broad agreement in the covariance structure between data-free (Figure~\ref{fig:data_free_pairs_j1939}) and inference from original data (Figure~\ref{fig:pairs_j1939}). Note that, in all cases, where original data are available, the correlation structure of the covariances inferred from original data should be used over that inferred using data-free inference. However, where only the polynomial model is available, using a covariance structure inferred using the data-free technique is preferable to ignoring correlation structure altogether.
+
+
+\subsection{Final Conclusions}
+
+It is worth noting that the order of the polynomial model provides a constraint on the curvature of the posterior spectrum, and therefore the choice of order is implicitly providing prior information. The marginal likelihood can provide a method to choose the polynomial order and Table~\ref{tab:marginal_likelihood} shows that the optimum polynomial orders largely agree with the choices previously made~\cite{perley2017accurate, reynolds1994revised}. In this work the choice was made to keep the polynomial order chosen by previous authors, however it would be a useful addition to this work to further explore ways to make this choice in a quantitative manner.
+
+
+%The last numbered section should briefly summarise what has been done, and describe
+%the final conclusions which the authors draw from their work.
+
+\section*{Acknowledgements}
+
+I'd like to thank all the members of Bayesian Astronomers Anonymous (you know who you are), for many helpful discussions. I would also like to thank Dr Rick Perley for making the original observation data available to calculate covariance structure.
+
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+\section*{Data Availability}
+
+The data for this study are available in references~\cite{perley2013accurate} and \cite{reynolds1994revised}. Electronic copies of the necessary data are available as part of the \lstinline!specfit! package source code~\cite{Molteno_Specfit_Package}.
+
+% The inclusion of a Data Availability Statement is a requirement for articles published in MNRAS. Data Availability Statements provide a standardised format for readers to understand the availability of data underlying the research results described in the article. The statement may refer to original data generated in the course of the study or to third-party data analysed in the article. The statement should describe and provide means of access, where possible, by linking to the data or providing the required accession numbers for the relevant databases or DOIs.
+
+
+
+
+%%%%%%%%%%%%%%%%%%%% REFERENCES %%%%%%%%%%%%%%%%%%
+
+% The best way to enter references is to use BibTeX:
+
+\bibliographystyle{mnras}
+\bibliography{bayescal} % if your bibtex file is called example.bib
+
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+%%%%%%%%%%%%%%%%% APPENDICES %%%%%%%%%%%%%%%%%%%%%
+
+\appendix
+
+\section{A catalogue of Spectral Models with Covariance Estimates}
+\label{appendix:catalogue}
+
+Table~\ref{tab:catalogue_original} and Table~\ref{tab:catalogue_original_2} show the model spectra and covariance and correlation matrices for several well-known calibrator sources over the frequency range specified. The original spectral observations for J1939-6342 are from Reynolds~\cite{reynolds1994revised}. Data for the remaining sources, were provided by Rick Perley~\cite{perley_private_data}, these data are from the 'Flux Calibrators' Project, October 2014 and January 2016. The choice was made to keep the polynomial order chosen by previous authors.
+
+
+\begin{table*}
+  \caption{Polynomial model coefficients and their covariance structure, inferred from original data for some well-known calibrator sources.  These coefficients are for a polynomial model of $\log(S)(\nu')$ as a function of log normalized frequency $\log(\nu') \equiv \log(\frac{\nu}{\nu_0})$, where we have chosen $\nu_0 = 1.0\times 10^9$. In addition, we should make explicit that in all cases $\log$ refers to the natural logarithm. Machine readable data from this table are available as part of the \lstinline!specfit! \protect\cite{Molteno_Specfit_Package} repository.}
+  \label{tab:catalogue_original}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{l|c|c|c|c}
+    Source & Range (GHz) & Mean & Covariance & Correlation \\
+    \hline
+%\input{perley_butler_2017}
+   \hline
+\input{j1939}
+\input{perley_butler_2017_1}
+\end{tabular}
+}
+\end{table*}
+
+\begin{table*}
+  \caption{Polynomial model coefficients and their covariance structure, inferred from original data for some well-known calibrator sources.  These coefficients are for a polynomial model of $\log(S)(\nu')$ as a function of log normalized frequency $\log(\nu') \equiv \log(\frac{\nu}{\nu_0})$, where we have chosen $\nu_0 = 1.0\times 10^9$. In addition, we should make explicit that in all cases $\log$ refers to the natural logarithm. Machine readable data from this table are available as part of the \lstinline!specfit! repository \protect\cite{Molteno_Specfit_Package}.}
+  \label{tab:catalogue_original_2}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{l|c|c|c|c}
+    Source & Range (GHz) & Mean & Covariance & Correlation \\
+    \hline
+%\input{perley_butler_2017}
+   \hline
+\input{perley_butler_2017_2}
+\end{tabular}
+}
+\end{table*}
+
+
+
+
+%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
+
+
+% Don't change these lines
+\bsp	% typesetting comment
+\label{lastpage}
+\end{document}
+
+% End of mnras_template.tex
