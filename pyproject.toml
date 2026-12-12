@@ -7,9 +7,9 @@ build-backend = "hatchling.build"
 
 [project]
 name = "specfit"
-version = "0.5.0b2"
+version = "0.6.0b1"
 authors = [
-  { name="Tim Molteno", email="tim@elec.ac.nz" },
+  { name = "Tim Molteno", email = "tim@elec.ac.nz" }
 ]
 description = "Infer polynomial spectral models with covariancess"
 readme = "README.md"
@@ -25,10 +25,19 @@ dependencies = [
   "arviz",
   "matplotlib",
   "astropy",
-  "sympy"
+  "scipy",
+  "numpy"
 ]
 
+[project.optional-dependencies]
+test = [
+  "pytest",
+]
 
 [project.urls]
 Homepage = "https://github.com/tmolteno/specfit"
 Issues = "https://github.com/tmolteno/specfit/issues"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"

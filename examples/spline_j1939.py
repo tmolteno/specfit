@@ -38,7 +38,7 @@ name = "j1939-6342"
 sigma = delta_S
 
 names, stats, a_cov, a_corr, idata, model, knot_list = \
-        sf.spline_inference(name, freq, S, sigma, nu0)
+        sf.spline_inference(name, freq, S, sigma, nu0, n_samples=1000)
 
 # spline_model = sf.get_spline_model(name, freq, mu, sigma, order, nu0=nu0)
 # 

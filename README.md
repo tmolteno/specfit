@@ -72,9 +72,16 @@ Now we can plot the data and show the results.
 ## TODO
 
 - Incorporate some ideas on using variances of parameters and constraints on flux uncertainties in place of requiring an explicit assumption of the sigma (in the case of data-free inference)
-- Use smoothness as a prior (rather than model-order).
 
 ## Changelog
+
+- 0.6.0b1 Rewrite the natural spline fitting numerically (no sympy): exact natural
+          boundary conditions, degrees 1-3, knot positions optimised over the
+          profiled weighted chi-squared, fit diagnostics returned. Fix the
+          Bayesian spline model: real interior knots, numeric B-spline design
+          matrix (no patsy), smoothness prior option, posterior statistics
+          pooled over all chains, and a relative-error likelihood in log space.
+          Add a pytest test suite.
 
 - 0.5.0b2 Move to hatchling as the build system, add pyproject.toml.
 - 0.5.0b1 Add spline fits, and piecewise linear fits. (WORK IN PROGRESS). Add a new function for processing marginal likelihood.

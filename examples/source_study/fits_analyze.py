@@ -30,8 +30,6 @@ def process_natural_cubic(name, nu, S, ES, nu0, output_dir):
 
     spline = sf.NaturalCubicSpline([x[0], x[-1]], n_interior_knots=1, degree=1)
 
-    f = spline.get_expr()
-
     ret = spline.regression(x, y, y_sigma=y_sigma)
     print(ret)
 
@@ -44,10 +42,7 @@ def process_natural_cubic(name, nu, S, ES, nu0, output_dir):
         ax.set_xlabel("Frequency (GHz)")
         ax.set_ylabel("Flux (mJy)")
 
-        knot_y = ret["knot_y"]
-        y_best = f(k_0=ret["interior_knots"][0], x=x_curve, y_0=knot_y[0],
-                   y_1=knot_y[1],
-                   y_2=knot_y[2])
+        y_best = spline.evaluate(x_curve)
 
         ax.plot(np.exp(x_curve), np.exp(y_best)*1000, label="fit")
         ax.errorbar(np.exp(x), np.exp(y)*1000, yerr=ES, fmt='o', label="data")

@@ -5,93 +5,194 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import pymc as pm
-#import kmeans1d
-
-# from patsy import dmatrix
+import pytensor.tensor as tt
+import scipy.interpolate as si
 
 from .posterior_helper import get_stats, chain_covariance,  spline_run_or_load
-from .posterior_helper import Tflux as flux
-
-# Need patsy and python3-graphviz 
 
 RANDOM_SEED = 8927
 
+# Default number of interior knots for the Bayesian spline model.
+DEFAULT_N_KNOTS = 3
 
-def get_knots(x_values):
 
-#    clusters, centroids = kmeans1d.cluster(x_values, 2)
-#    print(clusters)
-#    print(centroids)
+def get_knots(x_values, n_knots=DEFAULT_N_KNOTS):
+    """
+    Interior knot positions for a spline fit on x_values.
 
-    knot_list = np.linspace(x_values[0], x_values[-1], 1, endpoint=False)
+    Knots are placed at quantiles of the data so that they follow the data
+    density rather than being spread uniformly (the previous implementation
+    returned a single boundary point, which produced a design matrix with no
+    interior knots at all).
 
-    # knot_list = centroids
+    Parameters
+    ----------
+    x_values : array-like
+        The independent variable (e.g. log frequency), sorted or not.
+    n_knots : int
+        Number of interior knots.
+
+    Returns
+    -------
+    knot_list : ndarray
+        Strictly increasing interior knot positions.
+    """
+    x_values = np.asarray(x_values, dtype=float)
+    x_values = np.sort(x_values)
+    n_knots = max(1, int(n_knots))
+
+    # quantile positions strictly inside the data range
+    qs = np.linspace(0.0, 1.0, n_knots + 2)[1:-1]
+    knot_list = np.quantile(x_values, qs)
+
+    # nudge any duplicates apart so the knots are strictly increasing
+    knot_list = np.asarray(knot_list, dtype=float)
+    for i in range(1, len(knot_list)):
+        if knot_list[i] <= knot_list[i - 1]:
+            knot_list[i] = knot_list[i - 1] + 1e-9
     return knot_list
 
 
-def get_spline_design(x_values, y_values, knot_list):
+def get_spline_design(x_values, y_values, knot_list, degree=3):
+    """
+    Design matrix for a cubic B-spline basis on [x_min, x_max] with the given
+    interior knots.
 
-    print(f"Knot List: {knot_list}")
-    degree = 3
-    spline_design = f"bs(freq, knots=knots, degree={degree}) - max"
-    #spline_design = f"cr(freq, knots=knots) - max"
-    return dmatrix(
-        spline_design,
-        {"freq": x_values,
-         "knots": knot_list,
-         "max": np.max(y_values)},
-    )
+    The basis is built numerically with scipy (no patsy dependency): the knot
+    vector is the boundary knots repeated `degree + 1` times with the interior
+    knots in between, and the design matrix is the B-spline basis evaluated at
+    x_values. The first column is the constant term.
+
+    Parameters
+    ----------
+    x_values : array-like
+        Evaluation points.
+    y_values : array-like
+        The dependent variable (used only to scale the basis for numerical
+        conditioning; it does not affect the spanned space).
+    knot_list : array-like
+        Interior knot positions (strictly increasing, inside the data range).
+    degree : int
+        Spline degree (default 3).
+
+    Returns
+    -------
+    B : ndarray, shape (len(x_values), degree + len(knot_list))
+        Design matrix.
+    """
+    x_values = np.asarray(x_values, dtype=float)
+    knot_list = np.asarray(knot_list, dtype=float)
+
+    x_min, x_max = x_values.min(), x_values.max()
+    # boundary knots repeated degree+1 times (Clamped B-spline)
+    t = np.concatenate([[x_min] * (degree + 1), knot_list, [x_max] * (degree + 1)])
+    n_basis = len(t) - degree - 1
+
+    cols = []
+    for j in range(n_basis):
+        c = np.zeros(n_basis)
+        c[j] = 1.0
+        cols.append(si.BSpline(t, c, degree, extrapolate=True)(x_values))
+    B = np.column_stack(cols)
+
+    # Scale columns to unit norm for better conditioning of the posterior
+    # geometry (does not change the spanned space).
+    norms = np.linalg.norm(B, axis=0)
+    norms[norms == 0] = 1.0
+    B = B / norms
+    return B
 
 
-def get_spline_model(name, freq, mu, sigma, nu0):
-    # mumax = np.max(mu)
-    # print(f"Mu max: {mumax}")
-    # print(f"Mu max log: {np.log(mumax)}")
-    # 
-    # means = [0.0 for i in range(0, order)]
-    # sigmas = [2.5 for i in range(0, order)]
-    # means[0] = np.log(mumax)
-    # sigmas[0] = 2.5
-    # 
-    # with pm.Model() as _model:
-    #     _a = [pm.Normal(f"a[{i}]", mu=means[i], sigma=sigmas[i]) for i in range(order)]
-    # 
-    #     _x = pm.MutableData('frequencies', freq)  # a data container, mutable
-    #     _brightness = flux(_x, _a, nu0)
-    # 
-    #     # Use a StudentT likelihood to deal with outliers 
-    #     _likelihood = pm.StudentT("likelihood", nu=5, mu=_brightness,
-    #                               sigma=np.array(sigma), shape=_x.shape, observed=np.array(mu))
-    # 
-    x_data = np.log(freq/nu0)
-    y_data = np.log(mu)
-    y_err = np.array(sigma)
+def get_spline_model(name, freq, mu, sigma, nu0, n_knots=DEFAULT_N_KNOTS,
+                     smoothness_sigma=None):
+    """
+    Build the Bayesian spline model for a spectral data set.
 
-    knot_list = get_knots(x_data)
+    The model fits log(flux) as a cubic B-spline in log(frequency / nu0) with
+    a normal likelihood. Optionally a smoothness prior is placed on the second
+    differences of the coefficients (see the README TODO: "Use smoothness as a
+    prior"), which regularises the fit and removes the need to choose the model
+    order by hand.
+
+    Parameters
+    ----------
+    name : str
+        A unique key to identify this model.
+    freq : array-like
+        Measurement frequencies (Hz).
+    mu : array-like
+        Measured intensities (Jy).
+    sigma : array-like
+        Standard deviation of each measurement (same units as mu).
+    nu0 : float
+        Reference frequency (Hz).
+    n_knots : int
+        Number of interior knots.
+    smoothness_sigma : float or None
+        If not None, a smoothness prior with this standard deviation is placed
+        on the second differences of the spline coefficients.
+
+    Returns
+    -------
+    model : pm.Model
+    knot_list : ndarray
+        The interior knot positions used.
+    """
+    x_data = np.log(np.asarray(freq, dtype=float) / nu0)
+    y_data = np.log(np.asarray(mu, dtype=float))
+    y_err = np.asarray(sigma, dtype=float)
+
+    # sigma is an absolute measurement error; in log space the relative error
+    # propagates as sigma / mu.
+    y_err_log = y_err / np.asarray(mu, dtype=float)
+
+    knot_list = get_knots(x_data, n_knots=n_knots)
 
     B = get_spline_design(x_data, y_data, knot_list)
 
     COORDS = {
-                "splines": np.arange(B.shape[1]),
-                "obs": range(len(y_data))
-            }
+        "splines": np.arange(B.shape[1]),
+        "obs": range(len(y_data)),
+    }
     with pm.Model(coords=COORDS) as _model:
-        # a = pm.Normal("a", 0, 3)
         w = pm.Normal("w", mu=0, sigma=2, size=B.shape[1], dims="splines")
-        # mu = pm.Deterministic("mu", a + pm.math.dot(np.asarray(B, order="F"), w.T))
-        # sigma = pm.Exponential("sigma", 1)
-        mu = pm.Deterministic("mu",  pm.math.dot(np.asarray(B, order="F"), w.T))
-        D = pm.Normal("likelihood", mu=mu, sigma=y_err, observed=y_data, dims="obs")
+
+        if smoothness_sigma is not None and B.shape[1] >= 3:
+            # Smoothness prior on the second differences of the coefficients:
+            # each second difference is penalised as if drawn from
+            # N(0, smoothness_sigma). Implemented as a potential because the
+            # quantity depends on w and so cannot be an observed random
+            # variable. A smaller smoothness_sigma forces a smoother fit.
+            D = _second_difference_matrix(B.shape[1])
+            sd = tt.dot(D, w)
+            logp = (-0.5 * (sd / smoothness_sigma) ** 2
+                    - tt.log(smoothness_sigma * np.sqrt(2 * np.pi)))
+            pm.Potential("smoothness", tt.sum(logp))
+
+        mu_model = pm.Deterministic("mu", pm.math.dot(B, w))
+        D = pm.Normal("likelihood", mu=mu_model, sigma=y_err_log,
+                      observed=y_data, dims="obs")
 
     return _model, knot_list
 
 
-def spline_inference(name, freq, mu, sigma, nu0,
-                   n_samples=1000):
-    """Infer a spectral spline from original measurements
+def _second_difference_matrix(n):
+    """Matrix D with D[i, i:i+3] = [1, -2, 1], shape (n-2, n)."""
+    D = np.zeros((max(0, n - 2), n))
+    for i in range(n - 2):
+        D[i, i] = 1.0
+        D[i, i + 1] = -2.0
+        D[i, i + 2] = 1.0
+    return D
 
-    Use Bayesian inference to infer the coefficients of a polynomial model for
-    the spectral data. 
+
+def spline_inference(name, freq, mu, sigma, nu0,
+                     n_samples=1000, n_chains=4, n_knots=DEFAULT_N_KNOTS,
+                     smoothness_sigma=None):
+    """Infer a spectral spline from original measurements.
+
+    Use Bayesian inference to infer the coefficients of a spline model for the
+    spectral data.
 
     Parameters
     ----------
@@ -99,56 +200,53 @@ def spline_inference(name, freq, mu, sigma, nu0,
         A unique key to identify this model. This is used to cache results
         of the inference.
     freq : array-like
-        The frequencies at which  the measurements are made (Hz)
+        The frequencies at which the measurements are made (Hz).
     mu : array-like
-        The intensities (in Jansky) for each measurement
+        The intensities (in Jy) for each measurement.
     sigma : array-like
-        The estimate of the standard deviation of each measurement
-    order : int
-        The order of the polynomial fit.
+        The estimate of the standard deviation of each measurement.
+    nu0 : float
+        The reference frequency (Hz).
+    n_samples : int
+        Number of posterior samples per chain.
+    n_chains : int
+        Number of sampling chains.
+    n_knots : int
+        Number of interior knots.
+    smoothness_sigma : float or None
+        Smoothness prior scale (see get_spline_model).
 
     Returns
     -------
-    list
-        a list of strings representing the header columns
+    tuple
+        (names, stats, a_cov, a_corr, idata, model, knot_list)
     """
-    _model, knot_list = get_spline_model(name, freq, mu, sigma, nu0=nu0)
+    _model, knot_list = get_spline_model(name, freq, mu, sigma, nu0,
+                                         n_knots=n_knots,
+                                         smoothness_sigma=smoothness_sigma)
     _idata = spline_run_or_load(_model, fname=f"idata_{name}_{len(knot_list)}.nc",
                                 n_samples=n_samples, n_tune=n_samples,
+                                n_chains=n_chains,
                                 cache=False)
 
-    print(_idata.posterior.keys())
-
-    chain = 0
-    a = _idata.posterior.get('w')[chain, :]
-    a = np.array(a)
-    a_cov, a_corr = np.cov(a), np.corrcoef(a)
+    # Posterior statistics pooled over all chains (the previous implementation
+    # used only chain 0).
+    w = _idata.posterior["w"].values  # (chain, draw, spline)
+    n_chains_actual, n_draws, n_splines = w.shape
+    pooled = w.reshape(n_chains_actual * n_draws, n_splines)
+    a_cov = np.cov(pooled, rowvar=False)
+    a_corr = np.corrcoef(pooled, rowvar=False)
 
     stats, names = get_stats(_idata.posterior)
 
     return names, stats, a_cov, a_corr, _idata, _model, knot_list
 
 
-# x_data = np.log(freq/nu0)
-# y_data = np.log(S)
-# y_err = 0.01
-# 
-# 
-# num_knots = 3
-# 
-# clusters, centroids = kmeans1d.cluster(x_data, num_knots)
-# print(clusters)
-# print(centroids)
-# 
-# knot_list = centroids
-# # knot_list = np.linspace(x_data[0], x_data[-1], num_knots, endpoint=True)
-# print(f"Knot List: {knot_list}")
-# 
-
 def plot_spline_design(freq, mu, nu0, knot_list):
-    x_data = np.log(freq/nu0)
-    y_data = np.log(mu)
-    
+    """Plot the individual spline basis functions."""
+    x_data = np.log(np.asarray(freq, dtype=float) / nu0)
+    y_data = np.log(np.asarray(mu, dtype=float))
+
     test_freq = np.linspace(x_data[0], x_data[-1], 100)
     B = get_spline_design(test_freq, y_data, knot_list)
     spline_df = (
@@ -170,9 +268,9 @@ def plot_spline_design(freq, mu, nu0, knot_list):
 
 
 def plot_spline(idata, freq, mu, nu0, knot_list):
-
-    x_data = np.log(freq/nu0)
-    y_data = np.log(mu)
+    """Plot the posterior mean spline fit over the data."""
+    x_data = np.log(np.asarray(freq, dtype=float) / nu0)
+    y_data = np.log(np.asarray(mu, dtype=float))
 
     test_freq = np.linspace(x_data[0], x_data[-1], 100)
 
@@ -200,121 +298,10 @@ def plot_spline(idata, freq, mu, nu0, knot_list):
     for i, c in enumerate(color):
         subset = spline_df.query(f"spline_i == {i}")
         subset.plot("freq", "value", c=c, ax=ax, label=i)
-    spline_df_merged.plot("freq", "value", c="black", lw=2, ax=ax)
-    ax.legend(title="Spline Index", loc="lower center", fontsize=8, ncol=6)
 
-    ax.plot(x_data, y_data, 'o')
+    spline_df_merged.plot("freq", "value", c="black", lw=2, ax=ax)
+
+    ax.plot(x_data, y_data, "o")
     for knot in knot_list:
         ax.axvline(knot, color="grey", alpha=0.4);
-
     plt.show()
-
-# B = get_spline_design(x_data)
-# 
-# COORDS = {
-#             "splines": np.arange(B.shape[1]),
-#             "obs": range(len(y_data))
-#          }
-# with pm.Model(coords=COORDS) as spline_model:
-#     # a = pm.Normal("a", 0, 3)
-#     w = pm.Normal("w", mu=0, sigma=2, size=B.shape[1], dims="splines")
-#     # mu = pm.Deterministic("mu", a + pm.math.dot(np.asarray(B, order="F"), w.T))
-#     # sigma = pm.Exponential("sigma", 1)
-#     mu = pm.Deterministic("mu",  pm.math.dot(np.asarray(B, order="F"), w.T))
-#     D = pm.Normal("D", mu=mu, sigma=y_err, observed=y_data, dims="obs")
-
-
-# pm.model_to_graphviz(spline_model)
-# plt.show()
-#
-# 
-# 
-# original_data = np.array(
-#     [[0.408,  6.24, 0.312 ],
-#      [0.843, 13.65, 0.6825],
-#      [1.38 , 14.96, 0.748 ],
-#      [1.413, 14.87, 0.7435],
-#      [1.612, 14.47, 0.7235],
-#      [1.66 , 14.06, 0.703 ],
-#      [1.665, 14.21, 0.7105],
-#      [2.295, 11.95, 0.5975],
-#      [2.378, 11.75, 0.5875],
-#      [4.8  ,  5.81, 0.2905],
-#      [4.8  ,  5.76, 0.288 ],
-#      [4.835,  5.72, 0.286 ],
-#      [4.85 ,  5.74, 0.287 ],
-#      [8.415,  2.99, 0.1495],
-#      [8.42 ,  2.97, 0.1485],
-#      [8.64 ,  2.81, 0.1405]])
-# 
-# freq_ghz, S, delta_S = original_data.T
-# freq = freq_ghz*1e9
-# nu0=1.0e9
-# 
-# order = 3
-# 
-# name = "j1939-6342"
-# mu = S
-# sigma = delta_S
-# 
-# spline_model = get_spline_model(name, freq, mu, sigma, order, nu0=nu0)
-    # _idata = run_or_load(_model, fname=f"idata_{name}.nc",
-    #                      n_samples=n_samples, n_tune=n_samples)
-
-# with spline_model:
-#     idata = pm.sample_prior_predictive()
-#     idata.extend(pm.sample(draws=1000, tune=3000, random_seed=RANDOM_SEED, chains=4))
-#     pm.sample_posterior_predictive(idata, extend_inferencedata=True)
-# 
-# print(idata.keys())
-# print(az.summary(idata, var_names=[ "w"]))
-# 
-# az.plot_trace(idata, var_names=[ "w"]);
-# plt.show()
-# 
-# ## Pair Plots
-# 
-# az.plot_pair(
-#         idata,
-#         var_names=['w'],
-#         kind="hexbin",
-#         filter_vars="like",
-#         marginals=True,
-#         figsize=(12, 12),
-#     )
-# plt.tight_layout()
-# #plt.savefig(f"posterior_pairs.pdf")
-# plt.show()
-# 
-# #  Do some posterior sampling
-# 
-# wp = idata.posterior["w"].mean(("chain", "draw")).values
-# 
-# B = get_spline_design(test_freq)
-# 
-# spline_df = (
-#     pd.DataFrame(B * wp.T)
-#     .assign(freq=test_freq)
-#     .melt("freq", var_name="spline_i", value_name="value")
-# )
-# 
-# spline_df_merged = (
-#     pd.DataFrame(np.dot(B, wp.T))
-#     .assign(freq=test_freq)
-#     .melt("freq", var_name="spline_i", value_name="value")
-# )
-# 
-# 
-# color = plt.cm.rainbow(np.linspace(0, 1, len(spline_df.spline_i.unique())))
-# fig = plt.figure()
-# for i, c in enumerate(color):
-#     subset = spline_df.query(f"spline_i == {i}")
-#     subset.plot("freq", "value", c=c, ax=plt.gca(), label=i)
-# spline_df_merged.plot("freq", "value", c="black", lw=2, ax=plt.gca())
-# plt.legend(title="Spline Index", loc="lower center", fontsize=8, ncol=6)
-# 
-# plt.plot(x_data, y_data, 'o')
-# for knot in knot_list:
-#     plt.gca().axvline(knot, color="grey", alpha=0.4);
-# 
-# plt.show()

@@ -95,9 +95,9 @@ def spline_run_or_load(spline_model, fname,
         idata = az.from_netcdf(fname)
     else:
         with spline_model:
-            idata = pm.sample_prior_predictive()
-            idata.extend(pm.sample(draws=n_samples, tune=n_tune, random_seed=RANDOM_SEED, chains=n_chains))
-            pm.sample_posterior_predictive(idata, extend_inferencedata=True)
+            idata = pm.sample(draws=n_samples, tune=n_tune,
+                              random_seed=RANDOM_SEED, chains=n_chains,
+                              return_inferencedata=True)
         if cache:
             idata.to_netcdf(fname)
     return idata

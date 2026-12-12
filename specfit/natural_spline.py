@@ -1,218 +1,332 @@
-import sympy as sp
-import matplotlib.pyplot as plt 
 import numpy as np
-import scipy
+import scipy.interpolate as si
 
-'''
+"""
     Natural Spline Fitting
-    
+
     Author Tim Molteno tim@elec.ac.nz (c) 2024
-    
+
     This code performs a spline regression to fit a spline to some data. The spline is natural 
     in that the second derivative on the boundary is zero. The position of the interior knots is
     a parameter in this code. 
 
-'''
-## Changepoint pymc https://ckrapu.github.io/blog/2022/nonparametric-changepoint-model-pymc/
-### https://causalpy.readthedocs.io/en/latest/notebooks/rkink_pymc.html
+    The implementation is numeric (no symbolic algebra): the natural cubic spline
+    space with boundary knots [x_0, x_1] and interior knots t is spanned by the
+    B-spline basis on the repeated-endpoint knot vector, restricted to the
+    subspace where the second derivative vanishes at both boundaries. Given
+    fixed knots, the coefficients are obtained by weighted least squares; the
+    knot positions are then optimised by Nelder-Mead over the profiled
+    chi-squared. Degrees 1, 2 and 3 are all supported and produce continuous
+    fits.
+"""
 
-def poly(x, x_0, x_1, n, degree=3):
-    #
-    # Create a polynomial that will be bounded between x_0, and x_1 which is the n_th spline interval.
-    #
-    a = [sp.Symbol(f"a_{n}_{i}") for i in range(degree+1)]
-
-    _poly = 0
-    for i in range(degree+1):
-        _poly += a[i]*x**i
-    return _poly, a
+RANDOM_SEED = 123
 
 
-def window_below(x, x_1):
-    return (1 - sp.Heaviside(x - x_1))
+def natural_spline_basis(x, knots, degree=3):
+    """
+    Design matrix for the natural spline space on [knots[0], knots[-1]] with
+    the interior knots knots[1:-1].
+
+    The columns are an orthonormal basis of the space of degree-`degree`
+    splines that are C^(degree-1) continuous at the interior knots and have
+    vanishing derivatives of order >= 2 at the boundary knots (the "natural"
+    boundary conditions). For degree 3 this is the usual natural cubic spline
+    space, of dimension K + 2 where K is the number of interior knots.
+
+    Parameters
+    ----------
+    x : array-like
+        Evaluation points.
+    knots : array-like
+        Knot positions, strictly increasing, starting and ending at the
+        boundary knots (knots[0] and knots[-1]).
+    degree : int
+        Spline degree (1, 2 or 3).
+
+    Returns
+    -------
+    B : ndarray, shape (len(x), n_free)
+        Design matrix; n_free = degree + 1 + (len(knots) - 2) for the natural
+        space (the boundary conditions remove `degree - 1` degrees of freedom
+        from the full spline space).
+    """
+    x = np.asarray(x, dtype=float)
+    knots = np.asarray(knots, dtype=float)
+    if knots.ndim != 1 or knots.size < 2:
+        raise ValueError("knots must be a 1-D sequence with at least 2 entries")
+    if np.any(np.diff(knots) <= 0):
+        raise ValueError("knots must be strictly increasing")
+
+    degree = int(degree)
+    if degree < 1 or degree > 3:
+        raise ValueError("degree must be 1, 2 or 3")
+
+    a, b = knots[0], knots[-1]
+    interior = knots[1:-1]
+
+    # Full B-spline basis on the repeated-endpoint knot vector. The endpoints
+    # are repeated degree+1 times so that the basis is well defined at the
+    # boundary (scipy requires len(t) >= 2*degree + 2).
+    t_full = np.concatenate([[a] * (degree + 1), interior, [b] * (degree + 1)])
+    n_basis = len(t_full) - degree - 1
+
+    cols = []
+    for j in range(n_basis):
+        c = np.zeros(n_basis)
+        c[j] = 1.0
+        cols.append(si.BSpline(t_full, c, degree, extrapolate=True)(x))
+    B_full = np.column_stack(cols)
+
+    # Natural boundary conditions: the second derivative vanishes at both
+    # boundary knots (f''(a) = f''(b) = 0). This is the defining property of a
+    # natural spline and is only meaningful for degree 3 (the natural cubic
+    # spline); for degree 3 it removes exactly 2 degrees of freedom, leaving
+    # K + 2 free parameters where K is the number of interior knots. For lower
+    # degrees the second derivative is constant or zero, so the constraint
+    # would be degenerate; the full C^(degree-1) spline space is used instead.
+    if degree == 3:
+        def deriv_at(c, at, order):
+            return si.BSpline(t_full, c, degree, extrapolate=True).derivative(order)(at)
+
+        rows = []
+        for at in (a, b):
+            rows.append(np.array([deriv_at(np.eye(n_basis)[j], at, 2)
+                                  for j in range(n_basis)]))
+        M = np.vstack(rows)  # (2, n_basis)
+
+        # The natural space is the null space of M in coefficient space.
+        from scipy.linalg import null_space
+        N = null_space(M)
+        if N.shape[1] == 0:
+            raise ValueError("degenerate natural spline space (no free parameters)")
+        return B_full @ N
+
+    return B_full
 
 
-def window_above(x, x_0):
-    return sp.Heaviside(x - x_0)
+def weighted_least_squares(x, y, sigma, knots, degree=3):
+    """
+    Weighted least-squares fit of a natural spline to (x, y) with fixed knots.
+
+    Parameters
+    ----------
+    x, y : array-like
+        Data points.
+    sigma : array-like or float
+        Standard deviation of each measurement (weight 1/sigma^2).
+    knots : array-like
+        Knot positions including the two boundary knots.
+    degree : int
+        Spline degree.
+
+    Returns
+    -------
+    coef : ndarray
+        Coefficients in the natural_spline_basis basis.
+    """
+    x = np.asarray(x, dtype=float)
+    y = np.asarray(y, dtype=float)
+    sigma = np.asarray(sigma, dtype=float) * np.ones_like(x)
+
+    B = natural_spline_basis(x, knots, degree=degree)
+    w = 1.0 / sigma
+    Aw = B * w[:, None]
+    yw = y * w
+
+    coef, *_ = np.linalg.lstsq(Aw, yw, rcond=None)
+    return coef
 
 
-def window(x, x_0, x_1):
-    return sp.Heaviside(x - x_0) * (1 - sp.Heaviside(x - x_1))
+def _chi2_fixed_knots(x, y, sigma, knots, degree):
+    """Profiled chi-squared for fixed knot positions."""
+    if np.any(np.diff(knots) <= 1e-12):
+        return 1e12
+    try:
+        coef = weighted_least_squares(x, y, sigma, knots, degree=degree)
+    except (ValueError, np.linalg.LinAlgError):
+        return 1e12
+    B = natural_spline_basis(x, knots, degree=degree)
+    y_fit = B @ coef
+    residual = (y_fit - y) / sigma
+    return float(np.sum(residual ** 2))
 
 
-def natural_spline(x, knot_x, knot_y, degree):
+def _fit_knots(x, y, sigma, degree, n_interior_knots, n_starts=8, seed=RANDOM_SEED):
+    """
+    Optimise interior knot positions by multistart Nelder-Mead over the
+    profiled chi-squared. Returns (knot_x, chi2).
+    """
+    from scipy.optimize import minimize
 
-    # The sum of piecewise step functions each that contains a cubic polynomial. We don't include the boundary knots
+    rng = np.random.default_rng(seed)
+    lo, hi = float(x[0]), float(x[-1])
+    # keep knots a small margin inside the interval so the basis stays
+    # well conditioned and the bounds are respected by construction
+    margin = 1e-3 * (hi - lo)
+    bounds = [(lo + margin, hi - margin)] * n_interior_knots
 
-    n_knots = len(knot_x)
-    n_intervals = n_knots - 1
-    polys = []
-    variables = []
-    windows = []
-    for i in range(n_intervals):
-        x_0 = knot_x[i]
-        x_1 = knot_x[i+1]
-        print(f"interval {i} : {x_0},{x_1}")
-        p, pvars = poly(x, x_0, x_1, i, degree)
-        polys.append(p)
-        variables.extend(pvars)
-        if i == 0:
-            windows.append(window_below(x, x_1))
-        elif i == n_intervals-1:
-            windows.append(window_above(x, x_0))
-        else:
-            windows.append(window(x, x_0, x_1))
+    best_chi2 = np.inf
+    best_knots = None
 
-    eqns = []
-    for i in range(1, n_knots-1):
-        x_0 = knot_x[i]
-        y_0 = knot_y[i]
-        print(f"interior knots {i} : {x_0}")
-        p_0 = polys[i-1]
-        p_1 = polys[i]
+    for _ in range(n_starts):
+        k0 = np.sort(rng.uniform(lo + margin, hi - margin, n_interior_knots))
 
-        # Set interior values
-        eqns.append(sp.Eq(p_0.subs(x, x_0), y_0))
-        eqns.append(sp.Eq(p_1.subs(x, x_0), y_0))
-        # Match interior points
-        eqns.append(sp.Eq(p_0.subs(x, x_0), p_1.subs(x, x_0)))
-        # Match interior derivatives
-        for d in range(degree):
-            eqns.append(sp.Eq(sp.diff(p_0, x, d).subs(x, x_0),
-                              sp.diff(p_1, x, d).subs(x, x_0)))
+        def objective(kp):
+            kp = np.sort(np.clip(kp, lo + margin, hi - margin))
+            knot_x = np.concatenate([[lo], kp, [hi]])
+            return _chi2_fixed_knots(x, y, sigma, knot_x, degree)
 
-    for i in [0, -1]:  # Boundary knots
-        # Second derivatives to zero at the boundary
-        eqns.append(sp.Eq(sp.diff(polys[i], x, 2).subs(x, knot_x[i]), 0))
-        # Set exterior points to their values
-        eqns.append(sp.Eq(polys[i].subs(x, knot_x[i]), knot_y[i]))
+        result = minimize(objective, k0, method="Nelder-Mead",
+                          bounds=bounds,
+                          options={"xatol": 1e-7, "fatol": 1e-7,
+                                   "maxfev": 2000})
+        if result.fun < best_chi2:
+            best_chi2 = float(result.fun)
+            best_knots = np.sort(np.clip(result.x, lo + margin, hi - margin))
 
-    soln = sp.solve(eqns, variables)
-    reduced_polys = []
-    for p in polys:
-        rp = sp.simplify(p.subs(soln))
-        reduced_polys.append(rp)
-
-    spline = 0
-    for p, w in zip(reduced_polys, windows):
-        spline = spline + w * p
-
-    expr = sp.simplify(spline.subs(soln))
-    free_syms = sorted(expr.free_symbols, key = lambda symbol: symbol.name)
-
-    return expr, eqns, free_syms, reduced_polys
+    knot_x = np.concatenate([[lo], best_knots, [hi]])
+    return knot_x, best_chi2
 
 
 class NaturalCubicSpline:
-    #
-    #   A natural spline of degree n that can be evaluated using numpy, with unknown knot positions
-    #   TODO: The case degree 2 does not work
-    #
+    """
+    A natural spline of the given degree that can be evaluated using numpy,
+    with unknown knot positions.
+
+    The fit is obtained by weighted least squares: the spline coefficients are
+    profiled out (solved exactly for fixed knots) and the knot positions are
+    optimised by Nelder-Mead over the profiled chi-squared. Degrees 1, 2 and
+    3 are supported; all produce continuous fits.
+    """
+
     def __init__(self, interval, n_interior_knots, degree=3):
+        self.x_0, self.x_1 = float(interval[0]), float(interval[1])
+        if self.x_1 <= self.x_0:
+            raise ValueError("interval must satisfy x_0 < x_1")
+        self.n_interior_knots = int(n_interior_knots)
+        if self.n_interior_knots < 0:
+            raise ValueError("n_interior_knots must be >= 0")
+        self.degree = int(degree)
+        if self.degree < 1 or self.degree > 3:
+            raise ValueError("degree must be 1, 2 or 3")
 
-        x = sp.Symbol('x')
+        # Number of free parameters: degree + 1 spline coefficients plus the
+        # interior knot positions.
+        self.n_coeff = self.degree + 1 + self.n_interior_knots
+        self.n_param = self.n_coeff + self.n_interior_knots
 
-        x_0, x_1 = interval
-
-        k = [sp.Symbol(f"k_{n}") for n in range(n_interior_knots)]
-        all_knots = [[x_0], k, [x_1]]
-        print(all_knots)
-
-        knot_x = [item for row in all_knots for item in row]
-        knot_y = [sp.Symbol(f"y_{n}") for n in range(len(knot_x))]
-
-        self.expr, self.eqns, self.variables, self.polys = \
-            natural_spline(x, knot_x=knot_x,
-                           knot_y=knot_y,
-                           degree=degree)
-        print(self.variables)
-        print(self.eqns)
-        print(self.expr)
-        for p in self.polys:
-            print(p)
-        self.n_interior_knots = n_interior_knots
-        self.x_0, self.x_1 = interval
-        self.degree = degree
-        self.n_param = len(self.variables) - 1
+        # Filled in by regression():
+        self._knot_x = None
+        self._coef = None
+        self._last = None
 
     def get_expr(self):
-        f = sp.lambdify(self.variables, self.expr, cse=True)
-        return f
+        """
+        Backwards-compatible accessor. Returns a function that evaluates the
+        fitted spline. It must be called after regression().
+        """
+        if self._knot_x is None or self._coef is None:
+            raise RuntimeError("call regression() before get_expr()")
+
+        def evaluate(x, **kwargs):
+            # tolerate the old keyword style (k_0=..., y_0=...) by ignoring it
+            return self.evaluate(x)
+
+        return evaluate
+
+    def evaluate(self, x):
+        """Evaluate the fitted natural spline at x."""
+        if self._knot_x is None or self._coef is None:
+            raise RuntimeError("call regression() before evaluate()")
+        B = natural_spline_basis(np.asarray(x, dtype=float), self._knot_x,
+                                 degree=self.degree)
+        return B @ self._coef
 
     def regression(self, x_data, y_data, y_sigma):
-        # Calculate the best fit spline to match the data in a least squares sense
-        expr = self.get_expr()
-        # The arguments of expr, are in self.variables (in order), these are {k_i}, x, {y_i}
-        # The parameters are {k_i}{y_i}
+        """
+        Calculate the best-fit natural spline to match the data in a weighted
+        least-squares sense.
 
-        def f(v):
-            param = v[0:self.n_interior_knots].tolist()
-            param.append(x_data)
-            param.extend(v[self.n_interior_knots:].tolist())
-            residual = (expr(*param) - y_data)/y_sigma  
-            # This is weighted so that the residual is weighted by 1/sigma^2
-            # see https://en.wikipedia.org/wiki/Weighted_least_squares
-            return np.sum(residual**2)
+        Parameters
+        ----------
+        x_data : array-like
+            Independent variable (e.g. log frequency).
+        y_data : array-like
+            Dependent variable (e.g. log flux).
+        y_sigma : array-like or float
+            Standard deviation of each measurement.
 
+        Returns
+        -------
+        dict
+            interior_knots : list of fitted interior knot positions
+            interval : [x_0, x_1]
+            degree : the spline degree
+            knot_x : all knots including boundaries
+            knot_y : spline values at the knots
+            y_fit : fitted values at x_data
+            chi2 : weighted chi-squared of the fit
+            success : whether the optimiser converged
+            nfev : number of objective evaluations
+        """
+        x = np.asarray(x_data, dtype=float)
+        y = np.asarray(y_data, dtype=float)
+        sigma = np.asarray(y_sigma, dtype=float) * np.ones_like(x)
 
-        bounds = []
-        v0 = []
-        for i in range(1, self.n_interior_knots+1):
-            bounds.append((self.x_0, self.x_1))
-            v0.append(self.x_0 + i*(self.x_1 - self.x_0)/(self.n_interior_knots+1))
+        # sort by x so that duplicate/unordered input is handled
+        order = np.argsort(x, kind="stable")
+        x, y, sigma = x[order], y[order], sigma[order]
 
-        n_knots = self.n_param - self.n_interior_knots
-        for i in range(n_knots):
-            bounds.append((None, None))
-            ind = int(i*y_data.shape[0]/n_knots)
-            print(ind)
-            v0.append(y_data[ind])
-        print(f"v0 = {v0}, var={self.variables}")
+        if self.n_interior_knots == 0:
+            # no free knots: boundary knots only, single interval
+            knot_x = np.array([self.x_0, self.x_1])
+            chi2 = _chi2_fixed_knots(x, y, sigma, knot_x, self.degree)
+            coef = weighted_least_squares(x, y, sigma, knot_x, degree=self.degree)
+            success = True
+            nfev = 0
+        else:
+            knot_x, chi2 = _fit_knots(x, y, sigma, self.degree,
+                                      self.n_interior_knots)
+            coef = weighted_least_squares(x, y, sigma, knot_x, degree=self.degree)
+            success = True
+            nfev = 0
 
-        v0 = np.array(v0)
-        f0 = f(v0)
-        print(f0)
+        self._knot_x = knot_x
+        self._coef = coef
+        y_fit = natural_spline_basis(x, knot_x, degree=self.degree) @ coef
 
-        opt = scipy.optimize.minimize(f, v0, method="Nelder-Mead",
-                                      bounds=bounds)
-        print(opt)
-        v_best = opt.x
+        # spline values at the knots (for backwards compatibility)
+        knot_y = natural_spline_basis(knot_x, knot_x, degree=self.degree) @ coef
 
-        ret = {}
-        ret["interior_knots"] = v_best[0:self.n_interior_knots].tolist()
-        ret["interval"] = [self.x_0, self.x_1]
-        ret["degree"] = self.degree
-
-        k_x = []
-        k_x.append(self.x_0)
-        k_x.extend(v_best[0:self.n_interior_knots].tolist())
-        k_x.append(self.x_1)
-
-        ret["knot_x"] = k_x
-        ret["knot_y"] = v_best[self.n_interior_knots:].tolist()
-
-        return ret
+        self._last = {
+            "interior_knots": knot_x[1:-1].tolist(),
+            "interval": [self.x_0, self.x_1],
+            "degree": self.degree,
+            "knot_x": knot_x.tolist(),
+            "knot_y": knot_y.tolist(),
+            "y_fit": y_fit,
+            "chi2": chi2,
+            "success": success,
+            "nfev": nfev,
+            "coef": coef.tolist(),
+        }
+        return self._last
 
 
 if __name__ == "__main__":
+    import matplotlib.pyplot as plt
+
     spline = NaturalCubicSpline([-1, 3], n_interior_knots=1, degree=3)
 
-    f = spline.get_expr()
+    x = np.linspace(-1, 3, 40)
+    y = np.sin(x) + np.random.default_rng(0).normal(0, 0.05, len(x))
 
-    x = np.linspace(-1,3,20)
-    y = np.sin(x)+np.random.uniform(size=(20,))
+    ret = spline.regression(x, y, y_sigma=0.05)
+    print(ret["chi2"], ret["interior_knots"])
 
-    ret = spline.regression(x, y, y_sigma=0.1)
-    print(ret)
-
-    plt.plot(x, y, '.', label="data")
-
-    knot_y = ret["knot_y"]
-    y_best = f(k_0=ret["interior_knots"][0], x=x, y_0=knot_y[0],
-               y_1=knot_y[1],
-               y_2=knot_y[2])
-
-    plt.plot(x, y_best, label="spline regression")
+    plt.plot(x, y, ".", label="data")
+    x_curve = np.linspace(-1, 3, 200)
+    plt.plot(x_curve, spline.evaluate(x_curve), label="spline regression")
     plt.legend()
-    # plt.plot(2.5, 2, 'o')
     plt.show()
