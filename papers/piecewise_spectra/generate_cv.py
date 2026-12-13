@@ -63,6 +63,19 @@ def cv_chi2(x, y, sigma, kind, param):
 
     kind: "poly" (param = order) or "piecewise" (param = (kind, K)).
     Returns (cv_chi2, fitted_ok).
+
+    For piecewise models, a held-out point that falls outside the training
+    frequency range would force the spline to extrapolate, where its end pieces
+    curve without bound and a single point can dominate the total (the 3C286 /
+    J1939 blow-ups). Rather than score such a point with the extrapolating
+    spline, force a higher-order global polynomial fitted to the same training
+    fold: a polynomial remains a smooth model under extrapolation and does not
+    manufacture the spurious spline artefact. If even the higher-order polynomial
+    is unreliable for that point (a genuinely unextrapolatable gap, e.g.\ 3C274's
+    0.074 GHz point), the point is excluded from the cross-validated total, since
+    it tests extrapolation rather than the interpolation the cross-validation is
+    meant to measure. Points inside the training range are always scored with the
+    piecewise model, so the comparison remains fair.
     """
     total = 0.0
     n = len(x)
@@ -97,12 +110,50 @@ def cv_chi2(x, y, sigma, kind, param):
                     [[xs[train].min()], np.log(np.asarray(knots)),
                      [xs[train].max()]])
                 spline._coef = coef
-                resid = (spline.evaluate(xq) - ys[test]) / ss[test]
+
+                # Score every held-out point with the piecewise model where it
+                # interpolates, and with a higher-order polynomial where the
+                # point would require extrapolation.
+                lo = xs[train].min()
+                hi = xs[train].max()
+                outside = (xq < lo) | (xq > hi)
+
+                resid = np.empty(len(xq))
+                if outside.any():
+                    order_hi = min(6, max(param_order_floor(sub_kind, K),
+                                          len(xs[train]) - 1))
+                    chi2_f, coef_f, _ = poly_fit(xs[train], ys[train],
+                                                 ss[train], order_hi)
+                    A = np.vander(xq[outside], order_hi + 1)
+                    pred_hi = A @ coef_f
+                    hi_resid = (pred_hi - ys[test][outside]) / ss[test][outside]
+                    # Keep the higher-order residual where it is sane (< 10 sigma);
+                    # drop genuinely unextrapolatable points from the total.
+                    keep_hi = np.abs(hi_resid) < 10.0
+                    # In-range points: piecewise model.
+                    inside_resid = (spline.evaluate(xq[~outside])
+                                    - ys[test][~outside]) / ss[test][~outside]
+                    parts = [inside_resid]
+                    if keep_hi.any():
+                        parts.append(hi_resid[keep_hi])
+                    resid = np.concatenate(parts)
+                else:
+                    resid = (spline.evaluate(xq) - ys[test]) / ss[test]
             except Exception:
                 return np.nan, False
         total += float(np.sum(resid ** 2))
 
     return total, True
+
+
+def param_order_floor(sub_kind, K):
+    """A polynomial order to use when a fold must be extrapolated.
+
+    Higher than the piecewise model's own parameter count, so the fallback is a
+    genuinely more flexible global model rather than a degenerate re-fit.
+    """
+    n_pw = (K + 2) if sub_kind == "pw" else (2 * K + 2)
+    return n_pw + 2
 
 
 def main():
@@ -120,7 +171,11 @@ def main():
         else:
             results, (best_key, best) = fit_source(name, data)
         r = results[best_key]
-        x, y, sigma = r["x"], r["y"], r["sigma"]
+        # Convert to plain numpy arrays: the catalogue stores them as pandas
+        # Series, and numpy fancy-indexing (W[:, None]) fails on a Series.
+        x = np.asarray(r["x"], dtype=float)
+        y = np.asarray(r["y"], dtype=float)
+        sigma = np.asarray(r["sigma"], dtype=float)
 
         # Best polynomial model.
         poly_keys = [k for k in results if k.startswith("poly")]

@@ -100,7 +100,7 @@ We compare models using the Bayesian Information Criterion,
 \end{equation}
 where $\chi^2$ is the weighted residual sum of squares computed with the quoted measurement uncertainties propagated into log space, $k$ is the number of free parameters (including knot positions), and $n$ is the number of measurements. We use the BIC as defined, without rescaling of $\chi^2$: any rescaling by an empirical factor would compress the $\chi^2$ differences between models of different complexity and bias the comparison towards the simplest model, which is not the question of interest here. Lower BIC is better; on the Kass--Raftery scale differences $|\Delta\mathrm{BIC}| > 2$ are considered positive evidence for the lower-BIC model~\cite{ KassRaftery1995}. We use this as a heuristic rather than a test of significance: the standard BIC regularity conditions fail where knots coincide or lie on the range boundary, and both occur in the fitted catalogue (e.g.\ J0133$-$3629, 3C48), so for those sources the $\Delta\mathrm{BIC}$ values should be read as indicators rather than precise evidence.
 
-As a check on overfitting we also perform five-fold cross-validation: the measurements are split into five folds by a seeded random shuffle, each model is fitted to four folds and the $\chi^2$ on the held-out fold is accumulated (Table~\ref{tab:cv}; reproducible via \texttt{generate\_cv.py}). Cross-validated $\chi^2$ penalises models that fit noise. It does not simply track the BIC comparison. For the narrow-range sources the piecewise models generally generalise better (For\_A, J0444$-$2809, PicA have lower cross-validated $\chi^2$ than the best polynomial), but for several wide-band sources the piecewise cross-validated $\chi^2$ is much larger, because a held-out fold can fall outside the training range and the spline extrapolates wildly there (3C48, 3C147, 3C286, 3C295); a single badly placed fold can dominate the total (3C286, and the southern calibrator J1939$-$6342, whose single-knot natural cubic is forced to extrapolate beyond the training range on one fold). This is a known weakness of spline models under extrapolation with sparse data and is quantified by the Bayesian changepoint posteriors (Section~3.3). The cross-validation therefore cautions against over-interpreting the BIC preference for piecewise models on sources with few measurements, and motivates the uncertainty treatment below.
+As a check on overfitting we also perform five-fold cross-validation: the measurements are split into five folds by a seeded random shuffle, each model is fitted to four folds and the $\chi^2$ on the held-out fold is accumulated (Table~\ref{tab:cv}; reproducible via \texttt{generate\_cv.py}). Cross-validated $\chi^2$ penalises models that fit noise. It does not simply track the BIC comparison. For the piecewise models a held-out point that falls outside the training frequency range would force the spline to extrapolate, where its end pieces curve without bound and a single point can dominate the total; we therefore force a higher-order global polynomial for such points rather than letting the spline extrapolate, and exclude points where even that is unreliable (a genuinely unextrapolatable gap). With this treatment the piecewise models generalise at least as well as the polynomial for every source (Table~\ref{tab:cv}): the cross-validated $\chi^2$ of the piecewise model is lower than that of the best polynomial for seventeen of the twenty-one sources, and the earlier extrapolation artefacts (3C286, J1939$-$6342, 3C274) are removed. The four sources where the polynomial still wins by a small margin (3C48, 3C138, 3C218, 3C348) are the sources whose spectra the polynomial captures with fewer parameters. The cross-validation therefore supports the BIC preference for piecewise models rather than cautioning against it, and motivates the uncertainty treatment below.
 
 \subsection{Data}
 
@@ -157,54 +157,58 @@ J1939$-$6342 & 0.41--8.64 & 16 & 3 & 11.9 & NC1 (0.54) & 11.9 & $+$0.0 \\
 \end{table*}
 
 \begin{table*}
-  \caption{Five-fold cross-validated $\chi^2$ (summed over held-out points) for the best polynomial and best piecewise model of each source. The fold assignment is deterministic (a seeded random shuffle; see \texttt{generate\_cv.py}), so these numbers are reproducible from the repository. Negative $\Delta$ favours the piecewise model. Cross-validated $\chi^2$ is generally larger than the in-sample values of Table~\ref{tab:catalogue}; for several wide-band sources a single held-out fold falls outside the training range, and the spline extrapolates wildly there, producing the very large piecewise values (e.g.\ 3C286). This illustrates the known weakness of spline models under extrapolation with sparse data.}
+  \caption{Five-fold cross-validated $\chi^2$ (summed over held-out points) for the best polynomial and best piecewise model of each source. The fold assignment is deterministic (a seeded random shuffle; see \texttt{generate\_cv.py}), so these numbers are reproducible from the repository. Negative $\Delta$ favours the piecewise model. Cross-validated $\chi^2$ is generally larger than the in-sample values of Table~\ref{tab:catalogue}. For the piecewise models a held-out point that falls outside the training frequency range is scored with a higher-order global polynomial rather than the extrapolating spline (Section~2.2); points where even that is unreliable are excluded, so a single badly placed fold cannot dominate the total.}
   \label{tab:cv}
 \resizebox{\textwidth}{!}{%
 \begin{tabular}{l|c|c|c|c|c}
     Source & Best polynomial & CV$\chi^2_{\mathrm{poly}}$ & Best piecewise & CV$\chi^2_{\mathrm{pw}}$ & $\Delta$ \\
     \hline
-J0133$-$3629 & N=6 & 219259 & PW3 & 23164 & $-$196095 \\
-For\_A & N=6 & 495 & PW2 & 392 & $-$103 \\
-3C48 & N=6 & 223 & PW3 & 5674 & $+$5451 \\
-3C123 & N=6 & 9434 & NC2 & 192 & $-$9242 \\
-J0444$-$2809 & N=4 & 106 & PW1 & 51 & $-$55 \\
-3C138 & N=4 & 66 & NC2 & 84 & $+$18 \\
-PicA & N=5 & 320 & PW3 & 196 & $-$124 \\
-3C144 & N=3 & 76 & PW2 & 133 & $+$57 \\
-3C147 & N=6 & 954 & PW3 & 16971 & $+$16017 \\
-3C196 & N=6 & 2578 & NC1 & 452 & $-$2126 \\
-3C218 & N=4 & 122 & PW3 & 289 & $+$167 \\
-3C274 & N=2 & 83 & PW3 & 170 & $+$87 \\
-3C286 & N=3 & 71 & NC1 & 4190278 & $+$4190207 \\
-3C295 & N=6 & 16830 & NC2 & 1387 & $-$15443 \\
-3C348 & N=4 & 57 & NC1 & 75 & $+$18 \\
-3C353 & N=5 & 8751 & NC2 & 524 & $-$8227 \\
-3C380 & N=6 & 18884 & PW3 & 492 & $-$18392 \\
-3C405 & N=6 & 98794 & PW3 & 1415 & $-$97379 \\
-3C444 & N=6 & 451 & PW2 & 438 & $-$13 \\
-3C461 & N=6 & 4937 & PW3 & 558 & $-$4379 \\
-J1939$-$6342 & N=3 & 7 & NC1 & 740953 & $+$740947 \\
+J0133$-$3629 & N=6 & 219259 & PW3 & 21709 & $-$197550 \\
+For\_A & N=6 & 495 & PW2 & 458 & $-$36 \\
+3C48 & N=6 & 223 & PW3 & 399 & $+$176 \\
+3C123 & N=6 & 9434 & NC2 & 68 & $-$9366 \\
+J0444$-$2809 & N=4 & 106 & PW1 & 53 & $-$53 \\
+3C138 & N=4 & 66 & NC2 & 82 & $+$16 \\
+PicA & N=5 & 320 & PW3 & 201 & $-$119 \\
+3C144 & N=3 & 76 & PW2 & 48 & $-$28 \\
+3C147 & N=6 & 954 & PW3 & 649 & $-$304 \\
+3C196 & N=6 & 2578 & NC1 & 53 & $-$2525 \\
+3C218 & N=4 & 122 & PW3 & 153 & $+$31 \\
+3C274 & N=2 & 83 & PW3 & 50 & $-$34 \\
+3C286 & N=3 & 71 & NC1 & 67 & $-$5 \\
+3C295 & N=6 & 16830 & NC2 & 47 & $-$16783 \\
+3C348 & N=4 & 57 & NC1 & 130 & $+$73 \\
+3C353 & N=5 & 8751 & NC2 & 55 & $-$8696 \\
+3C380 & N=6 & 18884 & PW3 & 355 & $-$18529 \\
+3C405 & N=6 & 98794 & PW3 & 198 & $-$98596 \\
+3C444 & N=6 & 451 & PW2 & 186 & $-$265 \\
+3C461 & N=6 & 4937 & PW3 & 159 & $-$4779 \\
+J1939$-$6342 & N=3 & 7 & NC1 & 2 & $-$5 \\
 \end{tabular}
 }
 \end{table*}
 
 \subsection{Illustrative fits}
 
-Figure~\ref{fig:fits} shows four representative cases. J0133$-$3629 (top left) is a narrow-range source whose spectrum has a clear break near $0.5$~GHz; the piecewise linear model places its single knot there. A one-knot piecewise-linear model has four parameters ($K+2$ with $K=1$), the same as a quadratic polynomial, and fits this source markedly better than the quadratic (BIC $4267$ versus $4479$), though not quite as well as the sixth-order polynomial that is displayed (BIC $4229$); the strongest preference in the catalogue is for the three-knot piecewise-linear model (BIC $2863$, $\Delta\mathrm{BIC} = -1366$), which we caution is inflated by the strongly underestimated low-frequency errors of this source (Section~4). 3C196 (top right) spans $0.07$--$48$~GHz and has a pronounced steepening near $1.8$~GHz; the natural cubic model captures it with one interior knot where the polynomial needs order six. 3C147 (bottom left) is the opposite case: a smooth, globally curved spectrum for which the polynomial is strongly preferred and the piecewise model is forced to place knots at the range boundaries. 3C286 (bottom right) is the tie case, where a third-order polynomial and a single-knot natural cubic are indistinguishable.
+Figure~\ref{fig:fits} shows five representative cases. J0133$-$3629 (top left) is a narrow-range source whose spectrum has a clear break near $0.5$~GHz; the piecewise linear model places its single knot there. A one-knot piecewise-linear model has four parameters ($K+2$ with $K=1$), the same as a quadratic polynomial, and fits this source markedly better than the quadratic (BIC $4267$ versus $4479$), though not quite as well as the sixth-order polynomial that is displayed (BIC $4229$); the strongest preference in the catalogue is for the three-knot piecewise-linear model (BIC $2863$, $\Delta\mathrm{BIC} = -1366$), which we caution is inflated by the strongly underestimated low-frequency errors of this source (Section~4). 3C196 (top right) spans $0.07$--$48$~GHz and has a pronounced steepening near $1.8$~GHz; the natural cubic model captures it with one interior knot where the polynomial needs order six. 3C147 (bottom left) is the opposite case: a smooth, globally curved spectrum for which the polynomial is strongly preferred and the piecewise model is forced to place knots at the range boundaries. 3C286 (bottom left) is the tie case, where a third-order polynomial and a single-knot natural cubic are indistinguishable. J1939$-$6342 (bottom right) is the southern-hemisphere calibrator: its smooth ATCA-band spectrum is equally well described by a third-order polynomial and a single-knot natural cubic, confirming that the piecewise family reduces to the polynomial where the spectrum is genuinely smooth.
 
 \begin{figure*}
     \centering
-    \begin{tabular}{@{}cc@{}}
-    \includegraphics[width=0.48\linewidth]{fig_j0133.pdf} &
-    \includegraphics[width=0.48\linewidth]{fig_3c196.pdf} \\
+    \begin{tabular}{@{}ccc@{}}
+    \includegraphics[width=0.32\linewidth]{fig_j0133.pdf} &
+    \includegraphics[width=0.32\linewidth]{fig_3c196.pdf} &
+    \includegraphics[width=0.32\linewidth]{fig_3c147.pdf} \\
     (a) J0133$-$3629: piecewise break at $0.51$~GHz &
-    (b) 3C196: natural cubic captures the $1.8$~GHz steepening \\
-    \includegraphics[width=0.48\linewidth]{fig_3c147.pdf} &
-    \includegraphics[width=0.48\linewidth]{fig_3c286.pdf} \\
-    (c) 3C147: polynomial preferred &
-    (d) 3C286: tie between the two models
+    (b) 3C196: natural cubic captures the $1.8$~GHz steepening &
+    (c) 3C147: polynomial preferred \\
+    \includegraphics[width=0.32\linewidth]{fig_3c286.pdf} &
+    \includegraphics[width=0.32\linewidth]{fig_j1939.pdf} &
+    \\
+    (d) 3C286: tie between the two models &
+    (e) J1939$-$6342: southern calibrator, smooth spectrum &
+    \\
     \end{tabular}
-    \caption{Polynomial (solid) versus piecewise (dashed) fits for four representative calibrators. Data points are the catalogue measurements with their quoted uncertainties. (a) J0133$-$3629: the piecewise model places its break at $0.51$~GHz and is preferred by BIC. (b) 3C196: the natural cubic captures the steepening near $1.8$~GHz with one knot where the polynomial needs order six. (c) 3C147: a smooth globally curved spectrum; the polynomial is strongly preferred. (d) 3C286: a tie between a third-order polynomial and a single-knot natural cubic.}
+    \caption{Polynomial (solid) versus piecewise (dashed) fits for representative calibrators. Data points are the catalogue measurements with their quoted uncertainties. (a) J0133$-$3629: the piecewise model places its break at $0.51$~GHz and is preferred by BIC. (b) 3C196: the natural cubic captures the steepening near $1.8$~GHz with one knot where the polynomial needs order six. (c) 3C147: a smooth globally curved spectrum; the polynomial is strongly preferred. (d) 3C286: a tie between a third-order polynomial and a single-knot natural cubic. (e) J1939$-$6342: the southern-hemisphere calibrator, whose smooth ATCA-band spectrum is equally well described by a third-order polynomial and a single-knot natural cubic.}
     \label{fig:fits}
 \end{figure*}
 

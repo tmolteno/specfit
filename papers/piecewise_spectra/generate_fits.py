@@ -32,7 +32,36 @@ SOURCES = [
     ("3C196", 6, ("nc", 1)),
     ("3C147", 6, ("pw", 3)),
     ("3C286", 3, ("nc", 1)),
+    ("J1939", 3, ("nc", 1)),
 ]
+
+
+# J1939-6342 (Reynolds 1994) is not in the Perley--Butler file; its measurements
+# are (freq_GHz, flux_Jy, percent_uncertainty). Mirrors examples/catalogue.py.
+J1939_MEASUREMENTS = np.array([
+    [0.408, 6.24, 5.0],
+    [0.843, 13.65, 5.0],
+    [1.380, 14.96, 5.0],
+    [1.413, 14.87, 5.0],
+    [1.612, 14.47, 5.0],
+    [1.660, 14.06, 5.0],
+    [1.665, 14.21, 5.0],
+    [2.295, 11.95, 5.0],
+    [2.378, 11.75, 5.0],
+    [4.800, 5.81, 5.0],
+    [4.800, 5.76, 5.0],
+    [4.835, 5.72, 5.0],
+    [4.850, 5.74, 5.0],
+    [8.415, 2.99, 5.0],
+    [8.420, 2.97, 5.0],
+    [8.640, 2.81, 5.0],
+])
+
+
+def load_j1939():
+    """Return J1939-6342 as (freq_GHz, S_Jy, rel_err)."""
+    freq_ghz, S, pct = J1939_MEASUREMENTS.T
+    return np.asarray(freq_ghz), np.asarray(S), np.asarray(pct) / 100.0
 
 
 def load_catalogue():
@@ -125,11 +154,13 @@ def main():
     catalogue = load_catalogue()
 
     for name, poly_order, (kind, K) in SOURCES:
-        if name not in catalogue:
+        if name == "J1939":
+            freq, S, rel = load_j1939()
+        elif name in catalogue:
+            freq, S, rel = catalogue[name]
+        else:
             print(f"WARNING: {name} not in catalogue; skipping")
             continue
-
-        freq, S, rel = catalogue[name]
         x = np.log(freq * 1e9 / NU0)
         y = np.log(S)
         # Propagate the relative error into log space.
