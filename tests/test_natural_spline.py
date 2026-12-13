@@ -353,3 +353,93 @@ def test_regression_reports_optimizer_diagnostics():
     assert ret["nfev"] > 0
     assert ret["chi2"] == pytest.approx(
         float(np.sum(((ret["y_fit"] - y) / sigma) ** 2)), rel=1e-6)
+
+
+# --------------------------------------------------- edge cases (2026-12)
+
+def test_zero_interior_knots_natural_bc():
+    """With no interior knots the natural cubic space is the 2-DOF set of
+    cubics with f''=0 at both ends (the natural BC removes 2 of the 4 cubic
+    coefficients). This is the mathematically correct, if restrictive, K=0
+    case: the fit is smooth and bounded, and has exactly 2 coefficients.
+    """
+    rng = np.random.default_rng(1)
+    x = np.linspace(-1.0, 3.0, 25)
+    y = np.sin(x) + rng.normal(0, 0.05, len(x))
+    sigma = np.full(len(x), 0.05)
+
+    spline = NaturalCubicSpline([-1.0, 3.0], n_interior_knots=0, degree=3)
+    ret = spline.regression(x, y, y_sigma=sigma)
+    assert ret["interior_knots"] == []
+    assert ret["knot_x"] == [-1.0, 3.0]
+    # exactly 2 coefficients (K + 2 with K = 0)
+    assert len(ret["coef"]) == 2
+    assert spline.n_coeff == 2
+    # the fit is finite and bounded (a poor fit to a sine, but well behaved)
+    assert np.all(np.isfinite(ret["y_fit"]))
+    assert ret["chi2"] > 0  # not an exact fit, as expected for K=0 on a sine
+
+
+def test_get_expr_returns_evaluator_after_regression():
+    """get_expr() yields a callable matching evaluate()."""
+    x, y, sigma = sine_data()
+    spline = NaturalCubicSpline([-1.0, 3.0], n_interior_knots=1, degree=3)
+    spline.regression(x, y, y_sigma=sigma)
+    f = spline.get_expr()
+    xq = np.linspace(-1.0, 3.0, 20)
+    assert np.allclose(f(xq), spline.evaluate(xq))
+    # The old keyword style is tolerated (ignored).
+    assert np.allclose(f(xq, k_0=0.0, y_0=0.0), spline.evaluate(xq))
+
+
+def test_get_expr_raises_before_regression():
+    spline = NaturalCubicSpline([-1.0, 3.0], n_interior_knots=1, degree=3)
+    with pytest.raises(RuntimeError):
+        spline.get_expr()
+
+
+def test_evaluate_raises_before_regression():
+    spline = NaturalCubicSpline([-1.0, 3.0], n_interior_knots=1, degree=3)
+    with pytest.raises(RuntimeError):
+        spline.evaluate(np.linspace(-1, 3, 5))
+
+
+def test_invalid_interval_rejected():
+    with pytest.raises(ValueError):
+        NaturalCubicSpline([3.0, -1.0], n_interior_knots=1)
+    with pytest.raises(ValueError):
+        NaturalCubicSpline([1.0, 1.0], n_interior_knots=1)
+
+
+def test_invalid_knot_count_rejected():
+    with pytest.raises(ValueError):
+        NaturalCubicSpline([-1.0, 3.0], n_interior_knots=-1)
+
+
+def test_invalid_degree_rejected():
+    for bad in (0, 4, -1):
+        with pytest.raises(ValueError):
+            NaturalCubicSpline([-1.0, 3.0], n_interior_knots=1, degree=bad)
+
+
+def test_basis_rejects_bad_knots():
+    x = np.linspace(0.0, 1.0, 10)
+    with pytest.raises(ValueError):
+        natural_spline_basis(x, [0.0, 0.5, 0.5, 1.0])  # not strictly increasing
+    with pytest.raises(ValueError):
+        natural_spline_basis(x, [0.5])  # fewer than 2 knots
+
+
+def test_basis_rejects_bad_degree():
+    x = np.linspace(0.0, 1.0, 10)
+    with pytest.raises(ValueError):
+        natural_spline_basis(x, [0.0, 0.5, 1.0], degree=4)
+
+
+def test_regression_chi2_matches_residual():
+    """The reported chi2 equals the weighted residual sum of squares."""
+    x, y, sigma = sine_data()
+    spline = NaturalCubicSpline([-1.0, 3.0], n_interior_knots=2, degree=3)
+    ret = spline.regression(x, y, y_sigma=sigma)
+    expected = float(np.sum(((ret["y_fit"] - y) / sigma) ** 2))
+    assert ret["chi2"] == pytest.approx(expected, rel=1e-6)

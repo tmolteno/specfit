@@ -259,3 +259,55 @@ def test_plot_spline_reuses_training_norms(monkeypatch):
     assert np.allclose(norms, spl_mod.spline_design_norms(x_train, knots))
     # The plotting grid differs from the training grid
     assert len(x_plot) != len(x_train)
+
+
+# --------------------------------------------------- edge cases (2026-12)
+
+def test_get_knots_nudges_duplicates_apart():
+    """Coincident quantile knots are nudged to stay strictly increasing."""
+    # Data with a huge tie at one quantile would produce duplicate knots.
+    x = np.array([0.0] * 10 + [1.0] * 10)
+    knots = sf.get_knots(x, n_knots=3)
+    assert np.all(np.diff(knots) > 0)
+
+
+def test_get_knots_single_knot():
+    x = np.linspace(0.0, 1.0, 20)
+    knots = sf.get_knots(x, n_knots=1)
+    assert len(knots) == 1
+    assert 0.0 < knots[0] < 1.0
+
+
+def test_spline_design_norms_positive_and_finite():
+    x = np.linspace(0.0, 1.0, 30)
+    knots = np.array([0.3, 0.7])
+    norms = sf.spline_design_norms(x, knots)
+    assert np.all(np.isfinite(norms))
+    assert np.all(norms > 0)
+
+
+def test_evaluate_spline_design_matches_get_spline_design_on_train_grid():
+    """On the training grid, evaluate_spline_design reproduces the design."""
+    x = np.linspace(0.0, 1.0, 30)
+    knots = np.array([0.3, 0.7])
+    norms = sf.spline_design_norms(x, knots)
+    w = np.arange(len(knots) + 4, dtype=float)
+    curve = sf.evaluate_spline_design(x, knots, w, norms)
+    # get_spline_design normalises columns to unit norm; evaluating with the
+    # same norms and weights must equal B @ w.
+    B = sf.get_spline_design(x, None, knots)
+    assert np.allclose(curve, B @ w)
+
+
+def test_second_difference_matrix_shape_and_values():
+    from specfit.splines import _second_difference_matrix
+    D = _second_difference_matrix(5)
+    assert D.shape == (3, 5)
+    assert np.allclose(D[0], [1.0, -2.0, 1.0, 0.0, 0.0])
+    assert np.allclose(D[2], [0.0, 0.0, 1.0, -2.0, 1.0])
+
+
+def test_second_difference_matrix_small_n():
+    from specfit.splines import _second_difference_matrix
+    assert _second_difference_matrix(2).shape == (0, 2)
+    assert _second_difference_matrix(0).shape == (0, 0)

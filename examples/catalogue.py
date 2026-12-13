@@ -83,11 +83,15 @@ PIECEWISE_MODELS = [("pw", 1), ("pw", 2), ("pw", 3), ("nc", 1), ("nc", 2)]
 
 
 def cleanup(_S, _sigma, _freq):
-    """Drop NaN entries from the measurement arrays."""
+    """Drop rows with any NaN in flux, sigma or frequency.
+
+    Filtering only on S would leave rows whose sigma or frequency is NaN, which
+    would propagate NaNs into the weighted fits.
+    """
     S = np.array(_S, dtype=float)
     sigma = np.array(_sigma, dtype=float)
     freq = np.array(_freq, dtype=float)
-    good = ~np.isnan(S)
+    good = np.isfinite(S) & np.isfinite(sigma) & np.isfinite(freq)
     return S[good], sigma[good], freq[good]
 
 

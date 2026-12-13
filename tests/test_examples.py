@@ -112,3 +112,42 @@ def test_evaluate_poly_is_weighted(gen_fits, catalogue):
     got = f(xq)
     expected = np.vander(xq, 3) @ coef_ref
     assert np.allclose(got, expected, atol=1e-8)
+
+# ------------------------------------------------ catalogue: cleanup and bic
+
+def test_cleanup_drops_nan(catalogue):
+    """cleanup removes NaN entries from flux, sigma and frequency together."""
+    S = np.array([1.0, np.nan, 3.0, 4.0])
+    sigma = np.array([0.1, 0.1, np.nan, 0.4])
+    freq = np.array([1.0, 2.0, np.nan, 4.0])
+    S2, sigma2, freq2 = catalogue.cleanup(S, sigma, freq)
+    assert len(S2) == 2
+    assert np.all(np.isfinite(S2))
+    assert np.all(np.isfinite(sigma2))
+    assert np.all(np.isfinite(freq2))
+    # the surviving rows keep their original pairing
+    assert np.allclose(S2, [1.0, 4.0])
+    assert np.allclose(freq2, [1.0, 4.0])
+
+
+def test_bic_formula(catalogue):
+    """bic = chi2 + k*log(n)."""
+    n = 10
+    assert catalogue.bic(100.0, 5, n) == pytest.approx(100.0 + 5 * np.log(n))
+    assert catalogue.bic(0.0, 0, n) == pytest.approx(0.0)
+
+
+def test_piecewise_fit_param_count_matches_class(catalogue):
+    """piecewise_fit n_params equals the spline class n_param."""
+    rng = np.random.default_rng(4)
+    x = np.linspace(0.0, 1.0, 20)
+    y = np.sin(3 * x)
+    sigma = np.full(20, 0.05)
+    for kind, K in (("pw", 1), ("pw", 3), ("nc", 1), ("nc", 2)):
+        chi2, coef, knots, n_params = catalogue.piecewise_fit(x, y, sigma,
+                                                             kind, K)
+        spline = catalogue.sf.NaturalCubicSpline([x.min(), x.max()],
+                                                n_interior_knots=K,
+                                                degree=1 if kind == "pw" else 3)
+        assert n_params == spline.n_param
+        assert len(coef) == spline.n_coeff

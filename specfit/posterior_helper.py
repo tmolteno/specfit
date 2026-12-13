@@ -12,10 +12,18 @@ import matplotlib.pyplot as plt
 
 RANDOM_SEED = 8927
 
-def log_flux(w, logw, a):
+def log_flux(w, logw, a, order=None):
+    # Evaluate sum_i a[i] * logw**i. order is the number of coefficients; when
+    # not given it is inferred from a (len() for arrays, eval_shape for tensors).
+    if order is None:
+        try:
+            order = len(a)
+        except TypeError:
+            order = int(a.type.shape[0])
+
     logS = a[0]
-    for i in range(1, len(a)):
-        logS += a[i]*logw**i
+    for i in range(1, order):
+        logS = logS + a[i] * logw ** i
 
     return logS
 
@@ -46,7 +54,7 @@ def flux(nu, a, nu0):
 
     return np.exp(logS)
 
-def Tflux(nu, a, nu0):
+def Tflux(nu, a, nu0, order=None):
     """Calculate flux from a polynomial model
 
     Flux is modeled as a polynomial in log(nu/nu0).
@@ -59,6 +67,9 @@ def Tflux(nu, a, nu0):
         The coefficients of the polynomial model
     nu0 : float
         The normalizing frequency
+    order : int, optional
+        Number of coefficients. Required when a is a pytensor tensor (whose
+        length is not known statically); inferred from a otherwise.
 
     Returns
     -------
@@ -68,7 +79,7 @@ def Tflux(nu, a, nu0):
     w = nu/nu0
     logw = T.log(w)
 
-    logS = T.maximum(log_flux(w, logw, a), -500.0)
+    logS = T.maximum(log_flux(w, logw, a, order=order), -500.0)
 
     return T.exp(logS)
 

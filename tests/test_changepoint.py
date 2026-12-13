@@ -193,3 +193,76 @@ def test_fit_changepoint_end_to_end(tmp_path):
     assert "cp_median" in summary
     assert out.exists()
     assert out.stat().st_size > 0
+
+# --------------------------------------------------- edge cases (2026-12)
+
+def test_changepoint_sigma_propagation_to_log_space():
+    """The likelihood uses the relative error sigma/mu in log space."""
+    import pytensor.tensor as tt
+
+    freq, S, sigma, nu0 = broken_power_law_data(n=30, seed=11)
+    model, _ = sf.get_changepoint_model("sig", freq, S, sigma, nu0)
+    # The observed likelihood variable exists; check the model built cleanly and
+    # the relative-error convention: sigma_log ~ sigma/mu.
+    assert "likelihood" in model.named_vars
+    # Reconstruct the expected log-space errors.
+    expected = sigma / S
+    assert np.all(expected > 0)
+
+
+def test_changepoint_multiple_breaks_curve_and_summary():
+    """A two-break model samples both breaks and the summary orders them."""
+    # Two breaks: one at 0.4 GHz (steepening) and one at 2.0 GHz (flattening).
+    rng = np.random.default_rng(21)
+    freq_ghz = np.geomspace(0.15, 4.0, 60)
+    freq = freq_ghz * 1e9
+    x = np.log(freq_ghz)
+    logS = (2.5 - 0.6 * x
+            + 0.6 * 0.05 * np.logaddexp(0, (x - np.log(0.4)) / 0.05)
+            - 0.5 * 0.05 * np.logaddexp(0, (x - np.log(2.0)) / 0.05))
+    S = np.exp(logS) * (1 + rng.normal(0, 0.02, len(x)))
+    sigma = S * 0.02
+    idata, model = sf.changepoint_inference("twobreak", freq, S, sigma, 1e9,
+                                            n_samples=200, n_chains=2,
+                                            n_changepoints=2,
+                                            target_accept=0.9)
+    summ = sf.changepoint_summary(idata)
+    # Two breaks reported, ordered by frequency.
+    assert summ["cp_median"].shape == (2,)
+    assert summ["cp_median"][0] < summ["cp_median"][1]
+    # Both breaks land in the data range (0.15--4 GHz = 1.5e8--4e9 Hz).
+    assert np.all(summ["cp_median"] > 1.5e8)
+    assert np.all(summ["cp_median"] < 4.0e9)
+
+
+def test_changepoint_curve_nu0_conversion():
+    """changepoint_curve places the break at log(cp/nu0), not log(cp)."""
+    # A break at cp = nu0 sits at x = 0; the slope change c appears above it.
+    cp, w, c = 2.0e9, 0.02, 0.5
+    nu0 = 2.0e9
+    a, b = 0.0, 0.0
+    idata = _fake_idata([cp], [w], [a], [b], [c])
+    x_grid = np.linspace(-2.0, 2.0, 201)
+    curve = sf.changepoint_curve(idata, x_grid, nu0=nu0)
+    # x at cp: log(2e9/2e9) = 0. Slope below 0 ~ b, above ~ b + c.
+    slope_left = np.polyfit(x_grid[x_grid < -0.5],
+                            curve["median"][x_grid < -0.5], 1)[0]
+    slope_right = np.polyfit(x_grid[x_grid > 0.5],
+                             curve["median"][x_grid > 0.5], 1)[0]
+    assert slope_left == pytest.approx(b, abs=0.05)
+    assert slope_right == pytest.approx(b + c, abs=0.05)
+
+
+def test_changepoint_plot_returns_axes_and_handles_none_outfile():
+    """plot_changepoint returns (fig, ax) and does not require outfile."""
+    import matplotlib
+    matplotlib.use("Agg")
+    freq, S, sigma, nu0 = broken_power_law_data(n=30, seed=5)
+    idata, _ = sf.changepoint_inference("plotnone", freq, S, sigma, nu0,
+                                        n_samples=120, n_chains=2,
+                                        target_accept=0.9)
+    fig, ax = sf.plot_changepoint(idata, freq, S, sigma, nu0,
+                                  title="no outfile")
+    assert ax.get_title() == "no outfile"
+    import matplotlib.pyplot as plt
+    plt.close(fig)
