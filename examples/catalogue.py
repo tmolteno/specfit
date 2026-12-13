@@ -49,7 +49,7 @@ NU_0 = 1.0e9
 STARS = [
     "J0133", "For_A", "3C48", "3C123", "J0444", "3C138", "PicA", "3C144",
     "3C147", "3C196", "3C218", "3C274", "3C286", "3C295", "3C348", "3C353",
-    "3C380", "3C405", "3C444", "3C461",
+    "3C380", "3C405", "3C444", "3C461", "J1939",
 ]
 
 FULL_NAMES = {
@@ -73,7 +73,35 @@ FULL_NAMES = {
     '3C405': ['J1959+4044', '3C405', 'Cygnus A'],
     '3C444': ['J2214-1701', '3C444'],
     '3C461': ['J2323+5848', '3C461', 'Cassiopeia A'],
+    'J1939': ['J1939-6342', '1934-638'],
 }
+
+# Southern-hemisphere calibrators not in the Perley--Butler file. J1939-6342
+# (a.k.a. 1934-638) is a primary ATCA flux calibrator whose spectrum is measured
+# by Reynolds (1994, ATCA Memo 39.3/040); see examples/SourceOriginal.py. The
+# measurements below are (freq_GHz, flux_Jy, percent_uncertainty). The source is
+# not in 2016Flux-B.dat, so it is loaded separately by load_j1939().
+J1939_MEASUREMENTS = np.array([
+    [0.408, 6.24, 5.0],
+    [0.843, 13.65, 5.0],
+    [1.380, 14.96, 5.0],
+    [1.413, 14.87, 5.0],
+    [1.612, 14.47, 5.0],
+    [1.660, 14.06, 5.0],
+    [1.665, 14.21, 5.0],
+    [2.295, 11.95, 5.0],
+    [2.378, 11.75, 5.0],
+    [4.800, 5.81, 5.0],
+    [4.800, 5.76, 5.0],
+    [4.835, 5.72, 5.0],
+    [4.850, 5.74, 5.0],
+    [8.415, 2.99, 5.0],
+    [8.420, 2.97, 5.0],
+    [8.640, 2.81, 5.0],
+])
+
+# Sources whose data come from J1939_MEASUREMENTS rather than 2016Flux-B.dat.
+EXTERNAL_SOURCES = {"J1939"}
 
 # Polynomial orders fitted for every source.
 POLY_ORDERS = [2, 3, 4, 5, 6]
@@ -135,15 +163,45 @@ def bic(chi2, k, n):
 
 
 def fit_source(name, data):
-    """Fit polynomial and piecewise models for one source.
+    """Fit polynomial and piecewise models for one Perley--Butler source.
 
+    The measurements are read from the 2016Flux-B.dat dataframe ``data``.
     Returns a dict of model results keyed by model name, plus the data.
     """
     mu = data[name]
     err = np.array(data[r"%Err"], dtype=float)
     freq = np.array(data["Freq"], dtype=float) * 1e9
+    return fit_measurements(name, mu, err, freq)
 
-    S, sigma_lin, f = cleanup(mu, mu * (err / 100.0), freq)
+
+def fit_j1939(name):
+    """Fit polynomial and piecewise models for J1939-6342 (Reynolds 1994).
+
+    J1939-6342 is a southern-hemisphere primary ATCA calibrator whose spectrum
+    is not in the Perley--Butler file; its measurements come from
+    J1939_MEASUREMENTS (freq_GHz, flux_Jy, percent_uncertainty).
+    """
+    freq_ghz, mu, pct = J1939_MEASUREMENTS.T
+    freq = np.asarray(freq_ghz, dtype=float) * 1e9
+    return fit_measurements(name, np.asarray(mu, dtype=float),
+                            np.asarray(pct, dtype=float), freq)
+
+
+def fit_measurements(name, mu, err_pct, freq):
+    """Fit polynomial and piecewise models from explicit measurement arrays.
+
+    Parameters
+    ----------
+    mu : array-like
+        Flux densities (Jy).
+    err_pct : array-like
+        Relative measurement uncertainties in percent.
+    freq : array-like
+        Frequencies in Hz.
+
+    Returns a dict of model results keyed by model name, plus the data.
+    """
+    S, sigma_lin, f = cleanup(mu, mu * (err_pct / 100.0), freq)
     x = np.log(f / NU_0)
     y = np.log(S)
 
@@ -333,7 +391,10 @@ def main():
     with h5py.File(hdf5_path, "w") as h5file:
         for name in STARS:
             print(f"=== Fitting {name} ===")
-            results, (best_key, best) = fit_source(name, data)
+            if name in EXTERNAL_SOURCES:
+                results, (best_key, best) = fit_j1939(name)
+            else:
+                results, (best_key, best) = fit_source(name, data)
             results_by_source[name] = results
             best_by_source[name] = best_key
             write_hdf5(h5file, name, results, best_key)

@@ -34,9 +34,9 @@ sys.path.insert(0, ROOT)
 sys.path.insert(0, os.path.join(ROOT, "examples"))
 
 import specfit as sf  # noqa: E402
-from catalogue import (FULL_NAMES, NU_0, PIECEWISE_MODELS, POLY_ORDERS,
-                       STARS, bic, cleanup, fit_source, piecewise_fit,
-                       poly_fit)
+from catalogue import (EXTERNAL_SOURCES, FULL_NAMES, NU_0, PIECEWISE_MODELS,
+                       POLY_ORDERS, STARS, bic, cleanup, fit_j1939,
+                       fit_source, piecewise_fit, poly_fit)
 
 N_FOLDS = 5
 CV_SEED = 20160101  # fixed seed so the fold assignment is reproducible
@@ -115,7 +115,10 @@ def main():
     rows = []
 
     for name in STARS:
-        results, (best_key, best) = fit_source(name, data)
+        if name in EXTERNAL_SOURCES:
+            results, (best_key, best) = fit_j1939(name)
+        else:
+            results, (best_key, best) = fit_source(name, data)
         r = results[best_key]
         x, y, sigma = r["x"], r["y"], r["sigma"]
 

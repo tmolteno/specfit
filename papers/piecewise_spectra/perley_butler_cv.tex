@@ -1,5 +1,5 @@
 \begin{table*}
-  \caption{Five-fold cross-validated $\chi^2$ (summed over held-out points) for the best polynomial and best piecewise model of each source. Negative $\Delta$ favours the piecewise model. The fold assignment is deterministic (contiguous in frequency); see generate\_cv.py.}
+  \caption{Five-fold cross-validated $\chi^2$ (summed over held-out points) for the best polynomial and best piecewise model of each source. Negative $\Delta$ favours the piecewise model. The fold assignment is a seeded random shuffle (reproducible); see generate\_cv.py.}
   \label{tab:cv}
 \resizebox{\textwidth}{!}{%
 \begin{tabular}{l|c|c|c|c|c}
@@ -25,6 +25,7 @@ J1829+4844 & N=6 & 18884 & PW3 & 492 & $-$18392 \\
 J1959+4044 & N=6 & 98794 & PW3 & 1415 & $-$97379 \\
 J2214-1701 & N=6 & 451 & PW2 & 438 & $-$13 \\
 J2323+5848 & N=6 & 4937 & PW3 & 558 & $-$4379 \\
+J1939-6342 & N=3 & 7 & NC1 & 740953 & +740947 \\
 \end{tabular}
 }
 \end{table*}
