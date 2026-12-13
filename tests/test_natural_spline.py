@@ -302,3 +302,54 @@ def test_regression_sigma_scalar():
     spline = NaturalCubicSpline([-1.0, 3.0], n_interior_knots=1, degree=3)
     ret = spline.regression(x, y, y_sigma=0.05)
     assert ret["chi2"] < 200.0
+
+
+# ------------------------------------------------- review fixes (2026-12)
+
+def test_n_param_cubic_counts_natural_space():
+    """A natural cubic spline has K + 2 coefficients, not degree + 1 + K.
+
+    The natural boundary conditions remove two degrees of freedom from the
+    cubic space, so a degree-3 spline with K interior knots has 2K + 2 free
+    parameters (coefficients plus knots), matching the catalogue BIC count.
+    """
+    s1 = NaturalCubicSpline([0.0, 1.0], 1, degree=3)
+    assert s1.n_coeff == 3
+    assert s1.n_param == 4
+
+    s2 = NaturalCubicSpline([0.0, 1.0], 2, degree=3)
+    assert s2.n_coeff == 4
+    assert s2.n_param == 6
+
+
+def test_n_coeff_matches_basis_columns():
+    """n_coeff equals the number of columns of the natural spline basis."""
+    for degree, K in ((1, 1), (1, 3), (2, 2), (3, 1), (3, 2)):
+        spline = NaturalCubicSpline([0.0, 1.0], K, degree=degree)
+        knots = np.linspace(0.0, 1.0, K + 2)
+        B = natural_spline_basis(np.linspace(0.0, 1.0, 10), knots, degree=degree)
+        assert spline.n_coeff == B.shape[1], f"degree {degree}, K {K}"
+
+
+def test_regression_uses_constructor_interval():
+    """The spline boundary knots are the constructor interval, not the data range."""
+    rng = np.random.default_rng(0)
+    x = rng.uniform(-1.0, 1.0, 20)
+    y = np.sin(x) + rng.normal(0, 0.05, 20)
+    sigma = np.full(20, 0.05)
+
+    spline = NaturalCubicSpline([-10.0, 10.0], 1, degree=1)
+    ret = spline.regression(x, y, y_sigma=sigma)
+    assert ret["knot_x"][0] == pytest.approx(-10.0)
+    assert ret["knot_x"][-1] == pytest.approx(10.0)
+
+
+def test_regression_reports_optimizer_diagnostics():
+    """success and nfev reflect the Nelder-Mead run, not hardcoded values."""
+    x, y, sigma = sine_data()
+    spline = NaturalCubicSpline([-1.0, 3.0], 1, degree=3)
+    ret = spline.regression(x, y, y_sigma=sigma)
+    assert ret["success"] is True
+    assert ret["nfev"] > 0
+    assert ret["chi2"] == pytest.approx(
+        float(np.sum(((ret["y_fit"] - y) / sigma) ** 2)), rel=1e-6)

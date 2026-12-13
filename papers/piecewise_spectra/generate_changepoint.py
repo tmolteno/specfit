@@ -2,11 +2,13 @@
 generate_changepoint.py — Regenerate the Bayesian changepoint figure
 (fig_changepoint.pdf) used in piecewise_spectra.tex.
 
-Fits a piecewise linear model with a smooth ramp of width w around a
-changepoint frequency to J0133-3629, and shows the posterior for the
-changepoint alongside the least-squares knot.
+Fits the specfit changepoint model (a smooth broken power law) to J0133-3629
+and shows the posterior for the break alongside the least-squares piecewise
+knot. The model and plotting are provided by the specfit package
+(specfit.changepoint), so this script only loads the data, runs the package
+fit, and overlays the least-squares comparison.
 
-Data: examples/2016Flux-B.dat. Requires specfit, pymc, and matplotlib.
+Data: examples/2016Flux-B.dat. Requires specfit (and matplotlib).
 """
 import os
 import sys
@@ -18,13 +20,10 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, ROOT)
 
 import specfit as sf  # noqa: E402
-import pymc as pm  # noqa: E402
-import arviz as az  # noqa: E402
 
 import matplotlib  # noqa: E402
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
-import pytensor.tensor as tt  # noqa: E402
 
 NU0 = 1.0e9
 NAME = "J0133"
@@ -62,59 +61,55 @@ def load_source(name):
 
 def main():
     freq, S, rel = load_source(NAME)
+    freq_hz = freq * 1e9
+    sigma_log = np.maximum(np.log(S + S * rel) - np.log(S), 1e-3)
+
+    # Least-squares piecewise linear fit (one knot), for comparison.
     x = np.log(freq * 1e9 / NU0)
     y = np.log(S)
-    sigma = np.maximum(np.log(S + S * rel) - y, 1e-3)
-
-    # Least-squares piecewise linear fit (one knot).
-    spline = sf.NaturalCubicSpline([x.min(), x.max()], n_interior_knots=1, degree=1)
-    ret = spline.regression(x, y, y_sigma=sigma)
-    # Interior knot only (knot_x[0] and knot_x[-1] are the range boundaries).
+    spline = sf.NaturalCubicSpline([x.min(), x.max()], n_interior_knots=1,
+                                   degree=1)
+    ret = spline.regression(x, y, y_sigma=sigma_log)
     knot_ghz = float(np.exp(np.asarray(ret["knot_x"])[1:-1])[0])
     xq = np.linspace(x.min(), x.max(), 400)
     ls_fit = spline.evaluate(xq)
 
-    # Bayesian changepoint model: a broken power law with a smooth transition.
-    # log S = a + b*log(nu) + c*softplus((log(nu) - log(cp))/w)
-    # where the softplus term produces a slope change of c across the break at
-    # cp. The smooth transition avoids the divergences of a hard sign() kink.
-    norm_f = freq  # GHz
-    log_nu = np.log(norm_f)
-    with pm.Model() as m:
-        cp = pm.Uniform("cp", lower=norm_f.min(), upper=norm_f.max())
-        w = pm.HalfNormal("w", sigma=0.1)
-        a = pm.Normal("a", 0.0, 5.0)
-        b = pm.Normal("b", 0.0, 1.0)
-        c = pm.Normal("c", 0.0, 1.0)
-        smooth = tt.softplus((log_nu - np.log(cp)) / w)
-        logS = a + b * log_nu + c * smooth
-        pm.Normal("obs", mu=logS, sigma=sigma, observed=y)
-        idata = pm.sample(
-            draws=2000, tune=2000, chains=4,
-            progressbar=False, target_accept=0.95,
-        )
-
-    cp_samples = idata.posterior["cp"].values.flatten()
-    cp_mean = float(np.mean(cp_samples))
-    cp_ci = np.percentile(cp_samples, [16, 84])
-
-    fig, ax = plt.subplots(figsize=(6, 4.5))
-    ax.errorbar(
-        freq, S, yerr=S * rel, fmt="o", ms=4, color="black",
-        label="data", zorder=3,
+    # Bayesian changepoint fit via the specfit package. sigma is the linear
+    # measurement error (Jy); the package propagates it into log space.
+    sigma_lin = S * rel
+    summary, idata = sf.fit_changepoint(
+        freq_hz, S, sigma_lin, NU0,
+        n_samples=2000, n_chains=4, n_changepoints=1,
+        target_accept=0.95,
+        title=f"{NAME}: spectral break",
     )
+
+    # The package returns cp in the same units as freq (Hz here); report in GHz.
+    cp_median = float(summary["cp_median"][0]) / 1e9
+    cp_ci = (float(summary["cp_lo"][0]) / 1e9, float(summary["cp_hi"][0]) / 1e9)
+    c_median = float(summary["c_median"][0])
+
+    # Re-plot the package posterior curve with the least-squares overlay.
+    fig, ax = plt.subplots(figsize=(6, 4.5))
+    ax.errorbar(freq, S, yerr=sigma_lin, fmt="o", ms=4, color="black",
+                label="data", zorder=3)
     ax.plot(np.exp(xq), np.exp(ls_fit), "--", color="C0",
             label="piecewise linear (least squares)")
-    # Posterior median curve for the changepoint model.
-    posterior_mean = np.mean(idata.posterior["obs"].values, axis=1) if "obs" in idata.posterior else None
+
+    curve = sf.changepoint_curve(idata, xq, nu0=NU0)
+    freq_plot = np.exp(xq)
+    ax.plot(freq_plot, np.exp(curve["median"]), color="C1",
+            label="Bayesian changepoint (median)")
+    ax.fill_between(freq_plot, np.exp(curve["lo"]), np.exp(curve["hi"]),
+                    color="C1", alpha=0.25, label="68% credible band")
+
     ax.axvline(knot_ghz, color="C0", ls=":", alpha=0.6,
                label=f"LS knot {knot_ghz:.2f} GHz")
-    ax.axvline(cp_mean, color="C1", ls="-.",
-               label=f"Bayesian break {cp_mean:.2f} GHz")
-    ax.fill_betweenx(
-        ax.get_ylim(), cp_ci[0], cp_ci[1], color="C1", alpha=0.2,
-        label=f"68% CI [{cp_ci[0]:.2f}, {cp_ci[1]:.2f}] GHz",
-    )
+    ax.axvline(cp_median, color="C1", ls="-.",
+               label=f"Bayesian break {cp_median:.2f} GHz")
+    ax.fill_betweenx(ax.get_ylim(), cp_ci[0], cp_ci[1], color="C1", alpha=0.2,
+                     label=(f"68% CI [{cp_ci[0]:.2f}, {cp_ci[1]:.2f}] GHz, "
+                            f"$\\Delta\\alpha$={c_median:+.2f}"))
 
     ax.set_xscale("log")
     ax.set_yscale("log")
@@ -128,6 +123,10 @@ def main():
     fig.savefig(out)
     plt.close(fig)
     print(f"wrote {out}")
+    print(f"Bayesian break {cp_median:.3f} GHz "
+          f"CI [{cp_ci[0]:.3f}, {cp_ci[1]:.3f}], "
+          f"index change {c_median:+.3f}")
+    print(f"LS knot {knot_ghz:.3f} GHz")
 
 
 if __name__ == "__main__":

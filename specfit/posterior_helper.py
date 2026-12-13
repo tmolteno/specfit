@@ -90,14 +90,17 @@ def run_or_load(mcmc_model, fname,
 
 def spline_run_or_load(spline_model, fname,
                 n_samples=5000, n_tune=5000,
-                n_chains=4, cache=False):
+                n_chains=4, cache=False, target_accept=None):
     if cache is True and os.path.exists(fname):
         idata = az.from_netcdf(fname)
     else:
+        kwargs = {}
+        if target_accept is not None:
+            kwargs["target_accept"] = target_accept
         with spline_model:
             idata = pm.sample(draws=n_samples, tune=n_tune,
                               random_seed=RANDOM_SEED, chains=n_chains,
-                              return_inferencedata=True)
+                              return_inferencedata=True, **kwargs)
         if cache:
             idata.to_netcdf(fname)
     return idata

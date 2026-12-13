@@ -152,15 +152,24 @@ def _chi2_fixed_knots(x, y, sigma, knots, degree):
     return float(np.sum(residual ** 2))
 
 
-def _fit_knots(x, y, sigma, degree, n_interior_knots, n_starts=8, seed=RANDOM_SEED):
+def _fit_knots(x, y, sigma, degree, n_interior_knots, interval=None,
+               n_starts=8, seed=RANDOM_SEED):
     """
     Optimise interior knot positions by multistart Nelder-Mead over the
-    profiled chi-squared. Returns (knot_x, chi2).
+    profiled chi-squared.
+
+    The boundary knots are the interval bounds (the interval passed to the
+    NaturalCubicSpline constructor), not the data range, so the fitted spline
+    is defined on the requested interval. Returns (knot_x, chi2, success,
+    nfev).
     """
     from scipy.optimize import minimize
 
     rng = np.random.default_rng(seed)
-    lo, hi = float(x[0]), float(x[-1])
+    if interval is None:
+        lo, hi = float(x[0]), float(x[-1])
+    else:
+        lo, hi = float(interval[0]), float(interval[1])
     # keep knots a small margin inside the interval so the basis stays
     # well conditioned and the bounds are respected by construction
     margin = 1e-3 * (hi - lo)
@@ -168,6 +177,8 @@ def _fit_knots(x, y, sigma, degree, n_interior_knots, n_starts=8, seed=RANDOM_SE
 
     best_chi2 = np.inf
     best_knots = None
+    all_success = True
+    total_nfev = 0
 
     for _ in range(n_starts):
         k0 = np.sort(rng.uniform(lo + margin, hi - margin, n_interior_knots))
@@ -181,12 +192,14 @@ def _fit_knots(x, y, sigma, degree, n_interior_knots, n_starts=8, seed=RANDOM_SE
                           bounds=bounds,
                           options={"xatol": 1e-7, "fatol": 1e-7,
                                    "maxfev": 2000})
+        total_nfev += int(result.nfev)
+        all_success = all_success and bool(result.success)
         if result.fun < best_chi2:
             best_chi2 = float(result.fun)
             best_knots = np.sort(np.clip(result.x, lo + margin, hi - margin))
 
     knot_x = np.concatenate([[lo], best_knots, [hi]])
-    return knot_x, best_chi2
+    return knot_x, best_chi2, all_success, total_nfev
 
 
 class NaturalCubicSpline:
@@ -211,9 +224,17 @@ class NaturalCubicSpline:
         if self.degree < 1 or self.degree > 3:
             raise ValueError("degree must be 1, 2 or 3")
 
-        # Number of free parameters: degree + 1 spline coefficients plus the
-        # interior knot positions.
-        self.n_coeff = self.degree + 1 + self.n_interior_knots
+        # Number of free spline coefficients in the natural space, which must
+        # match natural_spline_basis(). The natural boundary conditions remove
+        # 2 degrees of freedom from the cubic space (K + 2); degrees 1 and 2
+        # have no such constraint and keep the full spline space.
+        if self.degree == 3:
+            self.n_coeff = self.n_interior_knots + 2
+        elif self.degree == 2:
+            self.n_coeff = self.n_interior_knots + 3
+        else:
+            self.n_coeff = self.n_interior_knots + 2
+        # Total free parameters: coefficients plus interior knot positions.
         self.n_param = self.n_coeff + self.n_interior_knots
 
         # Filled in by regression():
@@ -286,11 +307,10 @@ class NaturalCubicSpline:
             success = True
             nfev = 0
         else:
-            knot_x, chi2 = _fit_knots(x, y, sigma, self.degree,
-                                      self.n_interior_knots)
+            knot_x, chi2, success, nfev = _fit_knots(
+                x, y, sigma, self.degree, self.n_interior_knots,
+                interval=(self.x_0, self.x_1))
             coef = weighted_least_squares(x, y, sigma, knot_x, degree=self.degree)
-            success = True
-            nfev = 0
 
         self._knot_x = knot_x
         self._coef = coef

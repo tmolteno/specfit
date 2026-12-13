@@ -46,7 +46,7 @@ $^{1}$Department of Physics, University of Otago, Box 56, Dunedin 9016, New Zeal
 
 % Abstract of the paper
 \begin{abstract}
-Radio-interferometric imaging calibrates the spectral response of an instrument against standard flux-calibrator sources, whose spectra are conventionally published as global polynomial models of $\log S$ against $\log \nu$. In a previous paper we showed that the polynomial coefficients are strongly correlated, and that ignoring this covariance structure inflates the variance of sampled spectra. Here we examine a more fundamental limitation of the global polynomial: its rigidity. A polynomial of order $N$ has $N+1$ coefficients that are coupled across the whole frequency range, so a spectrum with a localized spectral-index break cannot be represented without oscillatory artefacts (Runge-type wiggles) or an impractically high order. We propose piecewise polynomial models instead: continuous splines whose flexibility is local, controlled by a small number of interior knots (changepoints) whose positions are themselves inferred from the data. We compare polynomial and piecewise models for twenty widely-used calibrator sources using the Bayesian Information Criterion and five-fold cross-validation (Tables~\ref{tab:catalogue} and~\ref{tab:cv}). Piecewise models are preferred for ten of the twenty sources, with BIC improvements of up to $38$, and they localise the spectral breaks: for example J0133$-$3629 shows a break at $2.49$~GHz and PicA breaks at $0.45$, $0.46$ and $2.43$~GHz. For sources with smooth, globally curved spectra (3C147, 3C48, 3C286) the global polynomial remains preferred, as expected. We provide a table of piecewise models with inferred knot positions and BIC values for all twenty sources, and describe the implementation in the \texttt{specfit} package.
+Radio-interferometric imaging calibrates the spectral response of an instrument against standard flux-calibrator sources, whose spectra are conventionally published as global polynomial models of $\log S$ against $\log \nu$. In a previous paper we showed that the polynomial coefficients are strongly correlated, and that ignoring this covariance structure inflates the variance of sampled spectra. Here we examine a more fundamental limitation of the global polynomial: its global character. A polynomial of order $N$ has $N+1$ coefficients that are coupled across the whole frequency range, so a spectrum with a localized spectral-index break cannot be represented without oscillatory artefacts or an impractically high order, with correspondingly ill-conditioned and highly correlated coefficients. We propose piecewise polynomial models instead: continuous splines whose flexibility is local, controlled by a small number of interior knots (changepoints) whose positions are themselves inferred from the data. We compare polynomial and piecewise models for twenty widely-used calibrator sources using the Bayesian Information Criterion and five-fold cross-validation (Tables~\ref{tab:catalogue} and~\ref{tab:cv}). Piecewise models are preferred for ten of the twenty sources, with BIC improvements of up to $1366$ (up to $38$ excluding J0133$-$3629, whose quoted errors are strongly underestimated), and they localise the spectral breaks: for example J0133$-$3629 shows breaks at $0.30$ and $2.49$~GHz and PicA breaks at $0.45$, $0.46$ and $2.43$~GHz. For sources with smooth, globally curved spectra (3C147, 3C48, 3C286) the global polynomial remains preferred, as expected. We provide a table of piecewise models with inferred knot positions and BIC values for all twenty sources, and describe the implementation in the \texttt{specfit} package.
 \end{abstract}
 
 % Select between one and six entries from the list of approved keywords.
@@ -63,7 +63,7 @@ The calibration of aperture-synthesis images relies on observations of a small n
 \end{equation}
 with $\nu_0 = 1.0$~GHz and $\log$ the natural logarithm, as in our previous paper~\cite{Molteno2024}. In that paper we showed that the polynomial coefficients $\{a_i\}$ are significantly correlated, and that sampling from the model while ignoring the covariance structure produces spectra with artificially inflated variance.
 
-In this paper we address a different, and in some ways more fundamental, limitation of the global polynomial model: its \emph{rigidity}. Every coefficient of a polynomial contributes to the shape of the spectrum over the \emph{entire} frequency range. A spectrum that is smooth at one end but has a sharp break at the other cannot be represented by a low-order polynomial; the fit either misses the break or introduces oscillatory artefacts elsewhere (the Runge phenomenon). Increasing the order $N$ to accommodate the break makes the model more rigid still in regions where it is not needed, and increases the number of correlated parameters.
+In this paper we address a different, and in some ways more fundamental, limitation of the global polynomial model: its \emph{global} character. Every coefficient of a polynomial contributes to the shape of the spectrum over the \emph{entire} frequency range. A spectrum that is smooth at one end but has a sharp break at the other cannot be represented by a low-order polynomial; the fit either misses the break or introduces oscillatory artefacts elsewhere. Increasing the order $N$ makes the model space more flexible, not more rigid, but it does so by coupling all $N+1$ coefficients across the whole range: the extra coefficients are strongly correlated with one another, the design matrix becomes ill-conditioned, and high orders can oscillate between data points. (The classical Runge phenomenon concerns polynomial \emph{interpolation} on particular node distributions rather than weighted least-squares regression, but the underlying stiffness of the monomial basis is the same.)
 
 Piecewise polynomial models---splines---provide the natural alternative. A spline of degree $d$ with $K$ interior knots consists of polynomial pieces joined continuously (with $d-1$ continuous derivatives) at the knots. Its flexibility is \emph{local}: a break in the spectrum is accommodated by placing a knot near the break, without disturbing the fit elsewhere. Moreover, the knot positions are themselves parameters that can be inferred from the data, so the model learns \emph{where} the spectral breaks are, rather than forcing a global shape onto the whole spectrum.
 
@@ -80,9 +80,14 @@ The polynomial model of Equation~\ref{eqn:forward_map} with order $N \in \{2, \l
 We use two families:
 \begin{itemize}
     \item \textbf{Piecewise linear} (degree 1) models with $K \in \{1, 2, 3\}$ interior knots. These are continuous broken-line models; each interior knot is a spectral break (changepoint) at which the spectral index changes.
-    \item \textbf{Natural cubic} (degree 3) models with $K \in \{1, 2\}$ interior knots. These are $C^2$-continuous cubic splines with the natural boundary condition that the second derivative vanishes at the range boundaries, which prevents the end pieces from curving arbitrarily.
+    \item \textbf{Natural cubic} (degree 3) models with $K \in \{1, 2\}$ interior knots. These are $C^2$-continuous cubic splines with the natural boundary condition that the second derivative vanishes at the range boundaries, which prevents the end pieces from curving arbitrarily. Because the fit is $C^2$-continuous, the spectral index and its first derivative remain continuous at an interior knot of a natural cubic: the knot marks a change in the polynomial piece (in the curvature structure), not an abrupt change of spectral index. Only the piecewise-linear family above has knots that are true spectral-index breaks.
 \end{itemize}
 For a model with $K$ interior knots the number of free parameters is $K+2$ for piecewise linear and $2K+2$ for natural cubic (coefficients plus knot positions). The knot positions are optimised over the profiled weighted $\chi^2$ by multi-start Nelder--Mead optimisation; the spline coefficients are solved exactly (weighted least squares) for each candidate knot configuration. This is the \texttt{NaturalCubicSpline} class of the \texttt{specfit} package.
+
+\subsubsection{The spectral index and spectral breaks}
+The quantity fitted here is the \emph{spectral index} $\alpha$, defined locally by $S_\nu \propto \nu^{\alpha}$, i.e.\ $\alpha = \mathrm{d}\log S / \mathrm{d}\log \nu$, which is the slope $b$ of the polynomial model of Equation~\ref{eqn:forward_map} for a pure power law. Radio spectra of the calibrator sources are predominantly non-thermal synchrotron radiation from relativistic electrons in magnetic fields~\citep{pacholczyk1970radio}; for an electron energy distribution $N(E) \propto E^{-p}$ the optically thin synchrotron spectral index is $\alpha = -(p-1)/2$, typically $\alpha \approx -0.5$ to $-1.5$~\citep{condon1992radio}.
+
+The spectral index is not constant across a broad band, and its variation carries the physical information of interest here. At low frequencies the spectrum is flattened ($\alpha \approx +2.5$) by synchrotron self-absorption in the optically thick regime~\citep{pacholczyk1970radio}; as the emission becomes optically thin the spectrum steepens, and a peak or break near the turnover frequency marks the transition~\citep{odea1998compact}. At high frequencies the spectrum steepens further because the relativistic electrons radiate: radiative ageing depletes the highest-energy electrons first, producing a break (or curvature) whose position encodes the age of the emitting plasma and the strength of the magnetic field~\citep{JaffePerola1973, murgia2003spectral}. A single global power law cannot represent all of these regimes, which is precisely the limitation that motivates the piecewise models. A spectral break---a frequency at which $\alpha$ changes---is therefore not a fitting convenience but a physically meaningful quantity: it identifies where the dominant emission process or the electron energy distribution changes.
 
 \subsection{Model selection}
 
@@ -91,9 +96,9 @@ We compare models using the Bayesian Information Criterion,
     \mathrm{BIC} = \chi^2 + k \log n,
     \label{eqn:bic}
 \end{equation}
-where $\chi^2$ is the weighted residual sum of squares computed with the quoted measurement uncertainties propagated into log space, $k$ is the number of free parameters (including knot positions), and $n$ is the number of measurements. We use the BIC as defined, without rescaling of $\chi^2$: any rescaling by an empirical factor would compress the $\chi^2$ differences between models of different complexity and bias the comparison towards the simplest model, which is not the question of interest here. Lower BIC is better; differences $|\Delta\mathrm{BIC}| > 2$ are considered significant~\cite{ KassRaftery1995}.
+where $\chi^2$ is the weighted residual sum of squares computed with the quoted measurement uncertainties propagated into log space, $k$ is the number of free parameters (including knot positions), and $n$ is the number of measurements. We use the BIC as defined, without rescaling of $\chi^2$: any rescaling by an empirical factor would compress the $\chi^2$ differences between models of different complexity and bias the comparison towards the simplest model, which is not the question of interest here. Lower BIC is better; on the Kass--Raftery scale differences $|\Delta\mathrm{BIC}| > 2$ are considered positive evidence for the lower-BIC model~\cite{ KassRaftery1995}. We use this as a heuristic rather than a test of significance: the standard BIC regularity conditions fail where knots coincide or lie on the range boundary, and both occur in the fitted catalogue (e.g.\ J0133$-$3629, 3C48), so for those sources the $\Delta\mathrm{BIC}$ values should be read as indicators rather than precise evidence.
 
-As a check on overfitting we also perform five-fold cross-validation: for each fold the model is fitted to the remaining data and the $\chi^2$ on the held-out fold is accumulated. Cross-validated $\chi^2$ penalises models that fit noise. The results (Table~\ref{tab:cv}) broadly confirm the BIC comparison for the narrow-range sources, where the piecewise models generalise better (For\_A, J0444$-$2809, PicA, 3C218, 3C274, 3C353, 3C380 all have lower cross-validated $\chi^2$ than the best polynomial). For the wide-band sources (3C48, 3C147, 3C286, 3C295, 3C405, 3C461) the cross-validated $\chi^2$ of the piecewise models is much larger, because with few measurements per fold the knot positions are poorly constrained and the spline can swing wildly on the held-out data; this is a known weakness of spline models with sparse data and is quantified by the Bayesian changepoint posteriors (Section~3.3).
+As a check on overfitting we also perform five-fold cross-validation: the measurements are split into five folds by a seeded random shuffle, each model is fitted to four folds and the $\chi^2$ on the held-out fold is accumulated (Table~\ref{tab:cv}; reproducible via \texttt{generate\_cv.py}). Cross-validated $\chi^2$ penalises models that fit noise. It does not simply track the BIC comparison. For the narrow-range sources the piecewise models generally generalise better (For\_A, J0444$-$2809, PicA have lower cross-validated $\chi^2$ than the best polynomial), but for several wide-band sources the piecewise cross-validated $\chi^2$ is much larger, because a held-out fold can fall outside the training range and the spline extrapolates wildly there (3C48, 3C147, 3C286, 3C295); a single badly placed fold can dominate the total (3C286). This is a known weakness of spline models under extrapolation with sparse data and is quantified by the Bayesian changepoint posteriors (Section~3.3). The cross-validation therefore cautions against over-interpreting the BIC preference for piecewise models on sources with few measurements, and motivates the uncertainty treatment below.
 
 \subsection{Data}
 
@@ -143,39 +148,39 @@ PicA & 0.23--3.67 & 21 & 5 & 123.9 & PW3 (0.45, 0.46, 2.43) & 85.6 & $-$38.3 \\
 \end{table*}
 
 \begin{table*}
-  \caption{Five-fold cross-validated $\chi^2$ (summed over held-out points) for the best polynomial and best piecewise model of each source. Negative $\Delta$ favours the piecewise model. Wide-band sources with few measurements per fold show large cross-validated $\chi^2$ for the piecewise models, reflecting the poor constraint on knot positions from sparse data.}
+  \caption{Five-fold cross-validated $\chi^2$ (summed over held-out points) for the best polynomial and best piecewise model of each source. The fold assignment is deterministic (a seeded random shuffle; see \texttt{generate\_cv.py}), so these numbers are reproducible from the repository. Negative $\Delta$ favours the piecewise model. Cross-validated $\chi^2$ is generally larger than the in-sample values of Table~\ref{tab:catalogue}; for several wide-band sources a single held-out fold falls outside the training range, and the spline extrapolates wildly there, producing the very large piecewise values (e.g.\ 3C286). This illustrates the known weakness of spline models under extrapolation with sparse data.}
   \label{tab:cv}
 \resizebox{\textwidth}{!}{%
 \begin{tabular}{l|c|c|c|c|c}
     Source & Best polynomial & CV$\chi^2_{\mathrm{poly}}$ & Best piecewise & CV$\chi^2_{\mathrm{pw}}$ & $\Delta$ \\
     \hline
-J0133$-$3629 & N=2 & 8839 & NC1 & 8978 & $+$139 \\
-For\_A & N=2 & 238 & NC1 & 200 & $-$38 \\
-3C48 & N=3 & 115 & PW3 & 5949 & $+$5835 \\
-3C123 & N=6 & 273 & NC2 & 195 & $-$78 \\
-J0444$-$2809 & N=2 & 68 & NC2 & 53 & $-$15 \\
-3C138 & N=4 & 51 & NC2 & 58 & $+$8 \\
-PicA & N=4 & 183 & PW1 & 169 & $-$14 \\
-3C144 & N=3 & 146 & PW3 & 293 & $+$147 \\
-3C147 & N=6 & 241 & PW2 & 15356 & $+$15115 \\
-3C196 & N=2 & 413 & NC1 & 446 & $+$34 \\
-3C218 & N=4 & 193 & PW1 & 134 & $-$59 \\
-3C274 & N=2 & 85 & NC2 & 38 & $-$47 \\
-3C286 & N=3 & 66 & PW3 & 3098 & $+$3032 \\
-3C295 & N=4 & 120 & NC1 & 718 & $+$598 \\
-3C348 & N=4 & 51 & NC1 & 51 & $+$0.1 \\
-3C353 & N=3 & 293 & PW1 & 133 & $-$160 \\
-3C380 & N=6 & 674 & PW1 & 492 & $-$182 \\
-3C405 & N=2 & 270 & PW3 & 1457 & $+$1186 \\
-3C444 & N=6 & 149 & NC2 & 225 & $+$76 \\
-3C461 & N=3 & 91 & PW2 & 433 & $+$342 \\
+J0133$-$3629 & N=6 & 219259 & PW3 & 23164 & $-$196095 \\
+For\_A & N=6 & 495 & PW2 & 392 & $-$103 \\
+3C48 & N=6 & 223 & PW3 & 5674 & $+$5451 \\
+3C123 & N=6 & 9434 & NC2 & 192 & $-$9242 \\
+J0444$-$2809 & N=4 & 106 & PW1 & 51 & $-$55 \\
+3C138 & N=4 & 66 & NC2 & 84 & $+$18 \\
+PicA & N=5 & 320 & PW3 & 196 & $-$124 \\
+3C144 & N=3 & 76 & PW2 & 133 & $+$57 \\
+3C147 & N=6 & 954 & PW3 & 16971 & $+$16017 \\
+3C196 & N=6 & 2578 & NC1 & 452 & $-$2126 \\
+3C218 & N=4 & 122 & PW3 & 289 & $+$167 \\
+3C274 & N=2 & 83 & PW3 & 170 & $+$87 \\
+3C286 & N=3 & 71 & NC1 & 4190278 & $+$4190207 \\
+3C295 & N=6 & 16830 & NC2 & 1387 & $-$15443 \\
+3C348 & N=4 & 57 & NC1 & 75 & $+$18 \\
+3C353 & N=5 & 8751 & NC2 & 524 & $-$8227 \\
+3C380 & N=6 & 18884 & PW3 & 492 & $-$18392 \\
+3C405 & N=6 & 98794 & PW3 & 1415 & $-$97379 \\
+3C444 & N=6 & 451 & PW2 & 438 & $-$13 \\
+3C461 & N=6 & 4937 & PW3 & 558 & $-$4379 \\
 \end{tabular}
 }
 \end{table*}
 
 \subsection{Illustrative fits}
 
-Figure~\ref{fig:fits} shows four representative cases. J0133$-$3629 (top left) is a narrow-range source whose spectrum has a clear break near $0.5$~GHz; the piecewise linear model places its single knot there and fits with two fewer effective parameters than the polynomial. 3C196 (top right) spans $0.07$--$48$~GHz and has a pronounced steepening near $1.8$~GHz; the natural cubic model captures it with one interior knot where the polynomial needs order six. 3C147 (bottom left) is the opposite case: a smooth, globally curved spectrum for which the polynomial is strongly preferred and the piecewise model is forced to place knots at the range boundaries. 3C286 (bottom right) is the tie case, where a third-order polynomial and a single-knot natural cubic are indistinguishable.
+Figure~\ref{fig:fits} shows four representative cases. J0133$-$3629 (top left) is a narrow-range source whose spectrum has a clear break near $0.5$~GHz; the piecewise linear model places its single knot there. A one-knot piecewise-linear model has four parameters ($K+2$ with $K=1$), the same as a quadratic polynomial, and fits this source markedly better than the quadratic (BIC $4267$ versus $4479$), though not quite as well as the sixth-order polynomial that is displayed (BIC $4229$); the strongest preference in the catalogue is for the three-knot piecewise-linear model (BIC $2863$, $\Delta\mathrm{BIC} = -1366$), which we caution is inflated by the strongly underestimated low-frequency errors of this source (Section~4). 3C196 (top right) spans $0.07$--$48$~GHz and has a pronounced steepening near $1.8$~GHz; the natural cubic model captures it with one interior knot where the polynomial needs order six. 3C147 (bottom left) is the opposite case: a smooth, globally curved spectrum for which the polynomial is strongly preferred and the piecewise model is forced to place knots at the range boundaries. 3C286 (bottom right) is the tie case, where a third-order polynomial and a single-knot natural cubic are indistinguishable.
 
 \begin{figure*}
     \centering
@@ -195,12 +200,12 @@ Figure~\ref{fig:fits} shows four representative cases. J0133$-$3629 (top left) i
 
 \subsection{Changepoints as physical parameters}
 
-A distinct advantage of the piecewise models is that the knot positions are \emph{spectral breaks}---the frequencies at which the spectral index changes. These are physically meaningful quantities that the polynomial model does not expose. Figure~\ref{fig:changepoint} shows the Bayesian changepoint posterior for J0133$-$3629: fitting a broken power law with a smooth transition of width $w$ around a changepoint frequency, the posterior localises the break at $0.51$~GHz with a $68\%$ credible interval of $[0.50, 0.53]$~GHz, in excellent agreement with the least-squares knot at $0.51$~GHz. The agreement between the two independent approaches---least-squares knot placement and Bayesian changepoint inference---supports the interpretation of the knot as a physical spectral break. For sources with multiple breaks (e.g.\ 3C348 at $0.46$, $1.64$ and $5.64$~GHz) the piecewise model provides a compact, interpretable summary of the spectral structure.
+A distinct advantage of the piecewise-linear models is that the knot positions are \emph{spectral breaks}---the frequencies at which the spectral index changes (Section~2.1.3). Such breaks arise from synchrotron self-absorption at low frequencies~\citep{pacholczyk1970radio}, from the transition to the optically thin regime in compact sources~\citep{odea1998compact}, and from radiative ageing of the relativistic electron population at high frequencies~\citep{JaffePerola1973, murgia2003spectral}. They are physically meaningful quantities that the polynomial model does not expose. Figure~\ref{fig:changepoint} shows the Bayesian changepoint posterior for J0133$-$3629: fitting a broken power law $\log S = a + b\log\nu + c\,w\,\mathrm{softplus}((\log\nu - \log\nu_{\mathrm{cp}})/w)$, in which $c$ is the change in spectral index across the break and $w$ its smooth-transition width, the posterior localises the break at $\nu_{\mathrm{cp}} = 0.51$~GHz with a $68\%$ credible interval of $[0.50, 0.53]$~GHz, in good agreement with the least-squares piecewise-linear knot near $0.5$~GHz. The agreement between the two independent approaches---least-squares knot placement and Bayesian changepoint inference---supports the interpretation of the knot as a physical spectral break. For sources with multiple breaks (e.g.\ 3C348 at $0.46$, $1.64$ and $5.64$~GHz) the piecewise model provides a compact, interpretable summary of the spectral structure.
 
 \begin{figure}
     \centering
     \includegraphics[width=\linewidth]{fig_changepoint.pdf}
-    \caption{Bayesian changepoint inference for J0133$-$3629. The piecewise linear least-squares fit (dashed) and the Bayesian changepoint posterior (purple band) both localise the spectral break near $0.4$--$0.5$~GHz.}
+    \caption{Bayesian changepoint inference for J0133$-$3629. The piecewise-linear least-squares fit (dashed), the Bayesian changepoint posterior median (solid) with its $68\%$ credible band (shaded), and the $68\%$ credible interval on the break frequency (vertical shaded region) all localise the spectral break near $0.5$~GHz.}
     \label{fig:changepoint}
 \end{figure}
 

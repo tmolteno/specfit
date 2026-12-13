@@ -80,10 +80,19 @@ def load_catalogue():
     return out
 
 
-def evaluate_poly(x, y, order):
-    """Weighted least-squares polynomial in log space; returns callable."""
+def evaluate_poly(x, y, order, sigma=None):
+    """Weighted least-squares polynomial in log space; returns callable.
+
+    Uses the same weighted calculation as examples/catalogue.py: with sigma
+    supplied the fit is weighted by 1/sigma, matching the weighted-fit
+    description in the paper.
+    """
     A = np.vander(x, order + 1)
-    coef, *_ = np.linalg.lstsq(A, y, rcond=None)
+    if sigma is None:
+        coef, *_ = np.linalg.lstsq(A, y, rcond=None)
+    else:
+        W = 1.0 / sigma
+        coef, *_ = np.linalg.lstsq(A * W[:, None], y * W, rcond=None)
 
     def f(xq):
         return np.vander(xq, order + 1) @ coef
@@ -126,8 +135,8 @@ def main():
         # Propagate the relative error into log space.
         sigma = np.maximum(np.log(S + S * rel) - y, 1e-3)
 
-        # Polynomial fit.
-        poly_f = evaluate_poly(x, y, poly_order)
+        # Polynomial fit (weighted, as described in the paper).
+        poly_f = evaluate_poly(x, y, poly_order, sigma)
 
         # Piecewise fit.
         pw_f, knots = fit_piecewise(x, y, sigma, kind, K)

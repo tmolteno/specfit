@@ -53,32 +53,11 @@ def get_knots(x_values, n_knots=DEFAULT_N_KNOTS):
     return knot_list
 
 
-def get_spline_design(x_values, y_values, knot_list, degree=3):
-    """
-    Design matrix for a cubic B-spline basis on [x_min, x_max] with the given
-    interior knots.
+def _raw_spline_design(x_values, knot_list, degree=3):
+    """Unnormalised clamped B-spline design matrix on [x_min, x_max].
 
-    The basis is built numerically with scipy (no patsy dependency): the knot
-    vector is the boundary knots repeated `degree + 1` times with the interior
-    knots in between, and the design matrix is the B-spline basis evaluated at
-    x_values. The first column is the constant term.
-
-    Parameters
-    ----------
-    x_values : array-like
-        Evaluation points.
-    y_values : array-like
-        The dependent variable (used only to scale the basis for numerical
-        conditioning; it does not affect the spanned space).
-    knot_list : array-like
-        Interior knot positions (strictly increasing, inside the data range).
-    degree : int
-        Spline degree (default 3).
-
-    Returns
-    -------
-    B : ndarray, shape (len(x_values), degree + len(knot_list))
-        Design matrix.
+    The knot vector is the boundary knots repeated `degree + 1` times with the
+    interior knots in between. Returns the raw basis with no column scaling.
     """
     x_values = np.asarray(x_values, dtype=float)
     knot_list = np.asarray(knot_list, dtype=float)
@@ -93,14 +72,85 @@ def get_spline_design(x_values, y_values, knot_list, degree=3):
         c = np.zeros(n_basis)
         c[j] = 1.0
         cols.append(si.BSpline(t, c, degree, extrapolate=True)(x_values))
-    B = np.column_stack(cols)
+    return np.column_stack(cols)
 
-    # Scale columns to unit norm for better conditioning of the posterior
-    # geometry (does not change the spanned space).
+
+def spline_design_norms(x_values, knot_list, degree=3):
+    """Column norms of the raw spline design matrix on the training grid.
+
+    These are the norms used to normalise the design matrix to unit columns.
+    They must be computed on the SAME grid the model was fitted on and reused
+    when evaluating the fitted curve on a different (e.g. plotting) grid;
+    recomputing them on the new grid changes the basis and corrupts the curve.
+    """
+    B_raw = _raw_spline_design(x_values, knot_list, degree=degree)
+    norms = np.linalg.norm(B_raw, axis=0)
+    norms[norms == 0] = 1.0
+    return norms
+
+
+def evaluate_spline_design(x_values, knot_list, w, norms, degree=3):
+    """Evaluate a fitted spline curve on a grid using the training norms.
+
+    Parameters
+    ----------
+    x_values : array-like
+        Evaluation points (e.g. a plotting grid).
+    knot_list : array-like
+        Interior knot positions used for the fit.
+    w : array-like
+        Fitted coefficients (one per spline column).
+    norms : array-like
+        The training-grid column norms from spline_design_norms.
+    degree : int
+        Spline degree (default 3).
+
+    Returns
+    -------
+    curve : ndarray
+        The spline evaluated at x_values.
+    """
+    B_raw = _raw_spline_design(x_values, knot_list, degree=degree)
+    return (B_raw / np.asarray(norms, dtype=float)) @ np.asarray(w, dtype=float)
+
+
+def get_spline_design(x_values, y_values, knot_list, degree=3):
+    """
+    Design matrix for a cubic B-spline basis on [x_min, x_max] with the given
+    interior knots, normalised to unit columns.
+
+    The basis is built numerically with scipy (no patsy dependency): the knot
+    vector is the boundary knots repeated `degree + 1` times with the interior
+    knots in between, and the design matrix is the B-spline basis evaluated at
+    x_values. The first column is the constant term.
+
+    Parameters
+    ----------
+    x_values : array-like
+        Evaluation points.
+    y_values : array-like
+        The dependent variable (unused; kept for backwards compatibility).
+    knot_list : array-like
+        Interior knot positions (strictly increasing, inside the data range).
+    degree : int
+        Spline degree (default 3).
+
+    Returns
+    -------
+    B : ndarray, shape (len(x_values), degree + len(knot_list))
+        Design matrix, scaled to unit column norm.
+
+    Notes
+    -----
+    The unit-norm scaling is applied to the TRAINING grid. When evaluating a
+    fitted curve on a different grid, use evaluate_spline_design with the
+    training-grid norms (spline_design_norms) rather than calling this function
+    on the new grid, which would recompute different norms.
+    """
+    B = _raw_spline_design(x_values, knot_list, degree=degree)
     norms = np.linalg.norm(B, axis=0)
     norms[norms == 0] = 1.0
-    B = B / norms
-    return B
+    return B / norms
 
 
 def get_spline_model(name, freq, mu, sigma, nu0, n_knots=DEFAULT_N_KNOTS,
@@ -248,7 +298,10 @@ def plot_spline_design(freq, mu, nu0, knot_list):
     y_data = np.log(np.asarray(mu, dtype=float))
 
     test_freq = np.linspace(x_data[0], x_data[-1], 100)
-    B = get_spline_design(test_freq, y_data, knot_list)
+    # The model is fitted on the data grid, so the basis is normalised there;
+    # use the training-grid norms to draw the same basis on the plot grid.
+    norms = spline_design_norms(x_data, knot_list)
+    B = _raw_spline_design(test_freq, knot_list) / norms
     spline_df = (
         pd.DataFrame(B)
         .assign(freq=test_freq)
@@ -276,16 +329,25 @@ def plot_spline(idata, freq, mu, nu0, knot_list):
 
     wp = idata.posterior["w"].mean(("chain", "draw")).values
 
-    B = get_spline_design(test_freq, y_data, knot_list)
+    # The coefficients w were fitted against a design matrix normalised on the
+    # DATA grid, so evaluate the curve on the plot grid using the SAME
+    # training-grid norms (not norms recomputed on test_freq).
+    norms = spline_design_norms(x_data, knot_list)
+    B = evaluate_spline_design(test_freq, knot_list, wp, norms)
+
+    # Individual weighted basis functions: the normalised plotting-grid basis
+    # scaled column-wise by the posterior mean coefficients.
+    B_weighted = _raw_spline_design(test_freq, knot_list) / norms
+    B_weighted = B_weighted * wp
 
     spline_df = (
-        pd.DataFrame(B * wp.T)
+        pd.DataFrame(B_weighted)
         .assign(freq=test_freq)
         .melt("freq", var_name="spline_i", value_name="value")
     )
 
     spline_df_merged = (
-        pd.DataFrame(np.dot(B, wp.T))
+        pd.DataFrame(B)
         .assign(freq=test_freq)
         .melt("freq", var_name="spline_i", value_name="value")
     )

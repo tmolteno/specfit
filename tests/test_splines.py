@@ -149,3 +149,113 @@ def test_smoothness_prior_option():
     # the model should still have 'w'
     names = [v.name for v in model.named_vars.values()]
     assert "w" in names
+
+
+# ------------------------------------------------- review fixes (2026-12)
+
+def test_spline_design_norms_are_trainable():
+    """spline_design_norms gives the column norms used for unit scaling."""
+    x = np.linspace(0.0, 1.0, 30)
+    knots = np.array([0.3, 0.7])
+    B = sf.get_spline_design(x, None, knots)
+    norms = sf.spline_design_norms(x, knots)
+    assert norms.shape == (B.shape[1],)
+    # columns of B are unit norm after scaling
+    assert np.allclose(np.linalg.norm(B, axis=0), 1.0)
+    # and the raw basis has the reported norms
+    x_min, x_max = x.min(), x.max()
+    import scipy.interpolate as si
+    t = np.concatenate([[x_min] * 4, knots, [x_max] * 4])
+    n_basis = len(t) - 3 - 1
+    cols = []
+    for j in range(n_basis):
+        c = np.zeros(n_basis)
+        c[j] = 1.0
+        cols.append(si.BSpline(t, c, 3, extrapolate=True)(x))
+    B_raw = np.column_stack(cols)
+    assert np.allclose(norms, np.linalg.norm(B_raw, axis=0))
+
+
+def test_evaluate_spline_design_keeps_training_norms():
+    """evaluate_spline_design must use the supplied training norms.
+
+    The Bayesian spline fits coefficients w against a unit-norm-normalised
+    design matrix built on the training grid. Evaluating the fitted curve on
+    a plotting grid must apply the SAME training norms; recomputing norms on
+    the plotting grid changes the basis and corrupts the curve.
+    """
+    import specfit.splines as spl_mod
+
+    freq, S, sigma = j1939_data()
+    nu0 = 1.0e9
+    x_train = np.log(freq / nu0)
+    knots = sf.get_knots(x_train, n_knots=2)
+
+    # training design (normalised on the training grid)
+    B_train = spl_mod.get_spline_design(x_train, None, knots)
+    norms = np.linalg.norm(
+        spl_mod._raw_spline_design(x_train, knots), axis=0)
+    assert np.allclose(norms, spl_mod.spline_design_norms(x_train, knots))
+
+    # posterior weights
+    rng = np.random.default_rng(0)
+    w = rng.normal(0, 1, B_train.shape[1])
+
+    # plotting grid deliberately different from the training grid
+    x_plot = np.linspace(x_train.min(), x_train.max(), 100)
+    curve = spl_mod.evaluate_spline_design(x_plot, knots, w, norms)
+
+    # The curve must equal the raw plotting-grid basis rescaled by the
+    # TRAINING norms:
+    B_raw_plot = spl_mod._raw_spline_design(x_plot, knots)
+    expected = (B_raw_plot / norms) @ w
+    assert np.allclose(curve, expected)
+
+    # And it must NOT equal the curve from re-normalising on the plot grid
+    # (the bug), which would differ because the norms differ between grids:
+    B_plot_renormalised = spl_mod.get_spline_design(x_plot, None, knots)
+    buggy = B_plot_renormalised @ w
+    assert not np.allclose(curve, buggy)
+
+
+def test_plot_spline_reuses_training_norms(monkeypatch):
+    """plot_spline evaluates the curve through evaluate_spline_design."""
+    import types
+
+    import xarray as xr
+
+    import specfit.splines as spl_mod
+
+    freq, S, sigma = j1939_data()
+    nu0 = 1.0e9
+    x_train = np.log(freq / nu0)
+    knots = sf.get_knots(x_train, n_knots=2)
+    B_train = spl_mod.get_spline_design(x_train, None, knots)
+    w = np.linspace(-1.0, 1.0, B_train.shape[1])
+
+    w_data = np.tile(w, (1, 3, 1))  # (chain, draw, spline)
+    w_da = xr.DataArray(w_data,
+                        coords={"chain": [0], "draw": np.arange(3),
+                                "spline": np.arange(len(w))},
+                        dims=["chain", "draw", "spline"])
+    idata = types.SimpleNamespace(posterior=xr.Dataset({"w": w_da}))
+
+    captured = {}
+
+    real_evaluate = spl_mod.evaluate_spline_design
+
+    def spy_evaluate(x_plot, knot_list, w_vec, norms):
+        captured["args"] = (x_plot, np.asarray(w_vec), np.asarray(norms))
+        return real_evaluate(x_plot, knot_list, w_vec, norms)
+
+    monkeypatch.setattr(spl_mod, "evaluate_spline_design", spy_evaluate)
+    # Avoid the interactive show
+    monkeypatch.setattr(spl_mod.plt, "show", lambda *a, **k: None)
+
+    spl_mod.plot_spline(idata, freq, S, nu0, knots)
+
+    x_plot, w_vec, norms = captured["args"]
+    # The norms passed to evaluation must be the training-grid norms
+    assert np.allclose(norms, spl_mod.spline_design_norms(x_train, knots))
+    # The plotting grid differs from the training grid
+    assert len(x_plot) != len(x_train)

@@ -165,6 +165,11 @@ def fit_source(name, data):
             "n_params": k,
         }
 
+    # Keep the linear-space measurement errors for plotting: the log-space
+    # sigma above is a log-flux uncertainty, which must not be used as a linear
+    # flux error bar.
+    sigma_lin = S * rel
+
     # Piecewise models.
     for kind, K in PIECEWISE_MODELS:
         chi2, coef, knots, k = piecewise_fit(x, y, sigma, kind, K)
@@ -183,6 +188,7 @@ def fit_source(name, data):
         r["freq"] = f
         r["S"] = S
         r["sigma"] = sigma
+        r["sigma_lin"] = sigma_lin
         r["x"] = x
         r["y"] = y
 
@@ -227,16 +233,18 @@ def plot_source(name, results, best_key, outdir):
     r = results[best_key]
     f = r["freq"]
     S = r["S"]
-    sigma = r["sigma"]
+    sigma_lin = r["sigma_lin"]
 
     xq = np.log(np.geomspace(f.min(), f.max(), 300) / NU_0)
 
     fig, ax = plt.subplots(figsize=(6, 4.5))
-    ax.errorbar(f / 1e9, S, yerr=sigma, fmt="o", ms=4, color="black",
+    ax.errorbar(f / 1e9, S, yerr=sigma_lin, fmt="o", ms=4, color="black",
                 label="data", zorder=3)
 
     if r["kind"] == "polynomial":
-        model_flux = np.exp(np.polyval(r["coef"][::-1], xq))
+        # np.vander coefficients are already in descending-power order, which
+        # is the order np.polyval expects; do not reverse them.
+        model_flux = np.exp(np.polyval(r["coef"], xq))
         ax.plot(np.exp(xq) * NU_0 / 1e9, model_flux, "-", color="C0",
                 label=f"polynomial (order {r['order']})")
     else:

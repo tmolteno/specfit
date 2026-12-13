@@ -76,6 +76,35 @@ Now we can plot the data and show the results.
     print(names, stats)
     print(a_cov)
 
+### Spectral breaks (changepoints)
+
+The package can also infer *spectral breaks* — frequencies at which the spectral
+index (the local slope of log S against log nu) changes — using a Bayesian smooth
+broken power law, and produce a publication-ready plot in one call. This is in
+`examples/changepoint_j1939.py`.
+
+    import numpy as np
+    import specfit as sf
+
+    freq = freq_ghz * 1e9          # frequencies in Hz
+    # mu = flux density, sigma = its uncertainty (same units as mu)
+
+    summary, idata = sf.fit_changepoint(
+        freq, mu, sigma, nu0=1.0e9,
+        n_samples=2000, n_chains=4, n_changepoints=1,
+        outfile="break.pdf", title="my source")
+
+    print(summary["cp_median"] / 1e9)   # break frequency (GHz)
+    print(summary["c_median"])          # change in spectral index across it
+
+`fit_changepoint` returns `(summary, idata)` and writes the plot. The `summary`
+dict holds the posterior median and 68% credible interval for each break
+frequency (`cp_median`, `cp_lo`, `cp_hi`), the spectral-index change (`c_median`,
+`c_lo`, `c_hi`), and the transition width (`w_median`). For finer control, build
+the model and sample separately with `sf.get_changepoint_model` and
+`sf.changepoint_inference`, then plot with `sf.plot_changepoint`. Multiple
+breaks are supported with `n_changepoints > 1`.
+
 
 ## TODO
 
@@ -83,6 +112,13 @@ Now we can plot the data and show the results.
 
 ## Changelog
 
+- 0.6.0b2 Add the Bayesian changepoint model (specfit/changepoint.py): infer
+          spectral breaks (frequencies where the spectral index changes) with a
+          smooth broken power law, supporting multiple breaks, and produce
+          publication-ready plots (fit_changepoint / plot_changepoint). Fix a
+          coordinate bug in the changepoint parameterisation (the break position
+          was compared on the wrong log-frequency scale) and thread target_accept
+          through the sampler.
 - 0.6.0b1 Move to uv for package management: pyproject.toml is the single source
           of truth, uv.lock pins dependencies, requirements.txt is generated from
           it; Makefile and CI use uv. Rewrite the natural spline fitting

@@ -1,0 +1,195 @@
+"""
+Tests for the Bayesian changepoint (spectral break) models in
+specfit/changepoint.py.
+
+The changepoint model fits log S = a + b*log(nu/nu0) + sum_j c_j * w_j *
+softplus((x - cp_j)/w_j), so that c_j is the change in spectral index across
+break j and w_j its smooth-transition width.
+"""
+import numpy as np
+import pytest
+
+import specfit as sf
+
+
+NU0 = 1.0e9
+
+
+def broken_power_law_data(n=40, cp_ghz=0.5, c_true=0.8, w_true=0.02,
+                          seed=0, sigma_rel=0.01):
+    """Synthetic spectrum with a known spectral break, in package units.
+
+    Returns (freq_Hz, S_Jy, sigma_Jy, nu0) with sigma in linear (Jy) units,
+    as the package API expects.
+    """
+    rng = np.random.default_rng(seed)
+    freq_ghz = np.geomspace(0.15, 3.0, n)
+    freq = freq_ghz * 1e9
+    x = np.log(freq_ghz)  # log(freq/nu0) with nu0 = 1 GHz
+    cp_x = np.log(cp_ghz)
+    a, b = 3.0, -0.7
+    logS = a + b * x + c_true * w_true * np.logaddexp(0.0, (x - cp_x) / w_true)
+    S = np.exp(logS) * (1.0 + rng.normal(0, sigma_rel, n))
+    return freq, S, S * sigma_rel, NU0
+
+
+def _fake_idata(cp, w, a, b, c):
+    """Build a minimal idata-like object with fixed posterior 'draws'.
+
+    Scalars are broadcast over (chain, draw) = (1, 1) so the dataset has the
+    same structure as a real arviz posterior.
+    """
+    import types
+
+    import xarray as xr
+
+    dims3 = ["chain", "draw", "changepoint"]
+    dims2 = ["chain", "draw"]
+    coords = {"chain": [0], "draw": [0]}
+
+    def da3(vals):
+        vals = np.atleast_1d(np.asarray(vals, dtype=float))
+        return xr.DataArray(vals[None, None, :], coords=coords, dims=dims3)
+
+    def da2(val):
+        val = np.asarray(val, dtype=float).reshape(-1)[0]
+        return xr.DataArray(np.full((1, 1), float(val)), coords=coords,
+                            dims=dims2)
+
+    posterior = xr.Dataset({
+        "cp": da3(cp),
+        "w": da3(w),
+        "c": da3(c),
+        "a": da2(a),
+        "b": da2(b),
+    })
+    return types.SimpleNamespace(posterior=posterior)
+
+
+# ------------------------------------------------------------- model building
+
+def test_get_changepoint_model_builds():
+    """get_changepoint_model returns a model with the expected variables."""
+    freq, S, sigma, nu0 = broken_power_law_data()
+    model, bounds = sf.get_changepoint_model("test", freq, S, sigma, nu0)
+    names = [v.name for v in model.named_vars.values()]
+    for var in ("cp", "w", "a", "b", "c", "likelihood"):
+        assert var in names
+    # bounds are the frequency range of the data (cp is a frequency)
+    assert bounds == pytest.approx((freq.min(), freq.max()))
+
+
+def test_get_changepoint_model_multiple_changepoints():
+    """n_changepoints controls the number of break parameters."""
+    freq, S, sigma, nu0 = broken_power_law_data()
+    model, _ = sf.get_changepoint_model("test2", freq, S, sigma, nu0,
+                                        n_changepoints=2)
+    assert len(model.coords["changepoint"]) == 2
+
+
+def test_get_changepoint_model_rejects_zero():
+    freq, S, sigma, nu0 = broken_power_law_data()
+    with pytest.raises(ValueError):
+        sf.get_changepoint_model("bad", freq, S, sigma, nu0, n_changepoints=0)
+
+
+# ------------------------------------------------------- parameterisation
+
+def test_changepoint_slope_change_is_c():
+    """The asymptotic change in spectral index across a break is c.
+
+    This pins the parameterisation reviewed in REVIEW.md: with the term
+    c*w*softplus((x-cp)/w) the slope far below the break is b and far above it
+    is b + c, so the difference is c (not c/w). The grid x is log(freq/nu0);
+    cp is a frequency, so the break at cp=1 (nu0=1 GHz) sits at x=0.
+    """
+    cp, w, c = 1.0, 0.01, 0.7
+    a, b = 0.0, 0.2
+    idata = _fake_idata([cp], [w], [a], [b], [c])
+    x_grid = np.linspace(-6.0, 6.0, 121)
+    # nu0 = 1 GHz here, so cp = 1.0 sits at x = log(1/1) = 0.
+    curve = sf.changepoint_curve(idata, x_grid, nu0=1.0)
+
+    # local slopes well away from the break
+    slope_left = np.polyfit(x_grid[x_grid < -2.0],
+                            curve["median"][x_grid < -2.0], 1)[0]
+    slope_right = np.polyfit(x_grid[x_grid > 2.0],
+                             curve["median"][x_grid > 2.0], 1)[0]
+    assert slope_left == pytest.approx(b, abs=1e-3)
+    assert slope_right == pytest.approx(b + c, abs=1e-3)
+
+
+def test_changepoint_curve_band_contains_median():
+    """The 68% band brackets the median curve."""
+    # cp values are frequencies; with nu0 = 1 GHz these are 1 and 2 GHz, i.e.
+    # log-positions 0 and log(2).
+    idata = _fake_idata([1.0, 2.0], [0.05, 0.1], [1.0, 1.0], [-0.5, -0.5],
+                        [0.3, -0.2])
+    x_grid = np.linspace(-2.0, 2.0, 50)
+    curve = sf.changepoint_curve(idata, x_grid, nu0=1.0)
+    assert np.all(np.isfinite(curve["median"]))
+    assert np.all(curve["lo"] <= curve["median"] + 1e-12)
+    assert np.all(curve["median"] <= curve["hi"] + 1e-12)
+    assert curve["median"].shape == x_grid.shape
+
+
+# ------------------------------------------------------------- inference
+
+@pytest.fixture(scope="module")
+def fitted_j0133_like():
+    """One small inference run shared by the downstream tests.
+
+    A well-resolved break (sharper transition, moderate noise) so the posterior
+    is informative and the recovery assertions are meaningful.
+    """
+    freq, S, sigma, nu0 = broken_power_law_data(n=40, cp_ghz=0.5, c_true=0.8,
+                                                w_true=0.05, sigma_rel=0.02,
+                                                seed=3)
+    idata, model = sf.changepoint_inference("test-cp", freq, S, sigma, nu0,
+                                            n_samples=400, n_chains=2,
+                                            target_accept=0.95)
+    return idata, model, (freq, S, sigma, nu0)
+
+
+def test_changepoint_inference_runs(fitted_j0133_like):
+    """changepoint_inference samples and returns idata with the model vars."""
+    idata, model, _ = fitted_j0133_like
+    for var in ("cp", "w", "a", "b", "c"):
+        assert var in idata.posterior
+    assert idata.posterior["cp"].shape[0] == 2  # 2 chains
+
+
+def test_changepoint_summary_recovers_break(fitted_j0133_like):
+    """The posterior summary localises the injected break and index change."""
+    idata, _, _ = fitted_j0133_like
+    summary = sf.changepoint_summary(idata)
+    # cp is a frequency in Hz; the data span 0.15--3 GHz = 1.5e8--3e9 Hz.
+    cp_hz = summary["cp_median"]
+    assert 1.5e8 < cp_hz[0] < 3.0e9
+    assert summary["cp_lo"][0] < cp_hz[0] < summary["cp_hi"][0]
+    # the injected slope change was +0.8; the posterior should favour a positive
+    # change (the spectrum steepens above the break).
+    assert summary["c_median"][0] > 0.0
+    assert summary["c_lo"][0] < summary["c_median"][0] < summary["c_hi"][0]
+
+
+def test_plot_changepoint_saves_file(fitted_j0133_like, tmp_path):
+    """plot_changepoint writes a non-empty file when given an outfile."""
+    idata, _, (freq, S, sigma, nu0) = fitted_j0133_like
+    out = tmp_path / "cp.pdf"
+    sf.plot_changepoint(idata, freq, S, sigma, nu0, outfile=str(out))
+    assert out.exists()
+    assert out.stat().st_size > 0
+
+
+def test_fit_changepoint_end_to_end(tmp_path):
+    """fit_changepoint returns a summary and writes a publication plot."""
+    freq, S, sigma, nu0 = broken_power_law_data(n=30, seed=7)
+    out = tmp_path / "cp_fit.pdf"
+    summary, idata = sf.fit_changepoint(freq, S, sigma, nu0,
+                                        n_samples=60, n_chains=2,
+                                        outfile=str(out),
+                                        title="test break")
+    assert "cp_median" in summary
+    assert out.exists()
+    assert out.stat().st_size > 0

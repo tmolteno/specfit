@@ -47,6 +47,11 @@ fig_3c286.pdf: generate_fits.py
 fig_changepoint.pdf: generate_changepoint.py
 	$(PYTHON) generate_changepoint.py
 
+# Table 2 (cross-validation) is reproduced by generate_cv.py; the generated
+# LaTeX is written to perley_butler_cv.tex and can be pasted into the paper.
+cv: generate_cv.py
+	$(PYTHON) generate_cv.py
+
 # --------------------------------------------------------------- targets
 
 clean:
@@ -57,4 +62,4 @@ clean:
 distclean: clean
 	rm -rf __pycache__
 
-.PHONY: all figures paper clean distclean
+.PHONY: all figures paper cv clean distclean

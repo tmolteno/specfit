@@ -19,3 +19,21 @@ identifiers:
     description: Github Page
 repository-code: 'https://github.com/tmolteno/specfit'
 repository-artifact: 'https://pypi.org/project/specfit/'
+date-released: '2024-09-10'
+version: '0.6.0b1'
+preferred-citation:
+  type: article
+  authors:
+    - family-names: Molteno
+      given-names: Timothy C. A.
+      orcid: 'https://orcid.org/0000-0002-2022-0380'
+  title: 'Correlation structure in flux-density calibrator models'
+  journal: 'Monthly Notices of the Royal Astronomical Society'
+  volume: '527'
+  issue: '3'
+  start: '5732'
+  end: '5740'
+  year: 2024
+  month: 1
+  doi: '10.1093/mnras/stad3519'
+  url: 'https://doi.org/10.1093/mnras/stad3519'
