@@ -2,3 +2,13 @@ specfit.egg-info/
 *.nc
 *__pycache__*
 dist**
+.venv/
+examples/output/
+
+# LaTeX build artifacts
+*.aux
+*.bbl
+*.blg
+*.log
+*.out
+*.bcf

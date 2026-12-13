@@ -11,11 +11,19 @@ Machine readable data from this catalogue is available in the HDF file in the da
 
 ## Install
 
-    sudo pip3 install specfit
+    pip install specfit
 
-develop
+## Development
 
-    pip3 install -e .
+This project uses [uv](https://docs.astral.sh/uv/) for package management.
+The lockfile (`uv.lock`) pins the full dependency set; `pyproject.toml` is the
+single source of truth for dependencies.
+
+    uv sync          # create/update .venv from uv.lock (editable install)
+    uv run pytest    # run the test suite in the managed environment
+    uv lock          # refresh the lockfile after changing dependencies
+
+The Makefile wraps these (`make develop`, `make test`, `make lock`).
 
 ## Examples
 
@@ -75,7 +83,10 @@ Now we can plot the data and show the results.
 
 ## Changelog
 
-- 0.6.0b1 Rewrite the natural spline fitting numerically (no sympy): exact natural
+- 0.6.0b1 Move to uv for package management: pyproject.toml is the single source
+          of truth, uv.lock pins dependencies, requirements.txt is generated from
+          it; Makefile and CI use uv. Rewrite the natural spline fitting
+          numerically (no sympy): exact natural
           boundary conditions, degrees 1-3, knot positions optimised over the
           profiled weighted chi-squared, fit diagnostics returned. Fix the
           Bayesian spline model: real interior knots, numeric B-spline design

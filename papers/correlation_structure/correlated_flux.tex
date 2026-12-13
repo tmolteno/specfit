@@ -3,7 +3,7 @@
 % MNRAS is set in Times font. If you don't have this installed (most LaTeX
 % installations will be fine) or prefer the old Computer Modern fonts, comment
 % out the following line
-\usepackage{newtxtext,newtxmath}
+%\usepackage{newtxtext,newtxmath}
 % Depending on your LaTeX fonts installation, you might get better results with one of these:
 %\usepackage{mathptmx}
 %\usepackage{txfonts}
@@ -24,11 +24,11 @@
 \usepackage{graphicx}	% Including figure files
 \usepackage{amsmath}	% Advanced maths commands
 \usepackage{amssymb}	% Extra maths symbols
-\usepackage{listings}
-\usepackage{subcaption}
+%\usepackage{listings}		% not installed in this TeX tree; \lstinline replaced with \texttt
+%\usepackage{subcaption}	% not installed; subfigure grid replaced with a tabular
 \usepackage{longtable}
 
-\lstset{language=Python, basicstyle=\ttfamily\footnotesize}
+%\lstset{language=Python, basicstyle=\ttfamily\footnotesize}
 
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 
@@ -179,12 +179,12 @@ Data-free inference requires an estimate of the accuracy of the polynomial model
 
 \subsection{The Specfit Python package}
 
-The methods outlined in the two previous sections have been implemented in Python, and are available under the GPL v3.0 open-source license as the \lstinline!specfit! package~\cite{Molteno_Specfit_Package}. 
-This package is available in the python package repository. This package contains two primary functions, one (\lstinline!data_inference!), for performing inference from observational data, and another (\lstinline!datafree_inference!) for performing data-free inference from a polynomial model.
+The methods outlined in the two previous sections have been implemented in Python, and are available under the GPL v3.0 open-source license as the \texttt{specfit} package~\cite{Molteno_Specfit_Package}. 
+This package is available in the python package repository. This package contains two primary functions, one (\texttt{data\_inference}), for performing inference from observational data, and another (\texttt{datafree\_inference}) for performing data-free inference from a polynomial model.
 
 
-Example usage of the \lstinline!specfit! package, in this case inferring the covariance structure from raw data for the source J1939-6342, is shown below:
-\begin{lstlisting}[language=Python, basicstyle=\ttfamily\footnotesize]
+Example usage of the \texttt{specfit} package, in this case inferring the covariance structure from raw data for the source J1939-6342, is shown below:
+\begin{verbatim}
 import specfit as sf
 
 # Data from J.E. Reynolds for J1939-6342
@@ -201,21 +201,21 @@ sigma = [0.312 ,0.6825,0.748 ,0.7435,0.7235,0.703,
 names, stats, a_cov, a_corr, idata = \
     sf.spectral_inference("J1939-6342", freq=f, 
         mu=mu, sigma=sigma, order=4, nu0=1.0e9)
-\end{lstlisting}
+\end{verbatim}
 
-In the code above, the variables \lstinline!mu! and \lstinline!sigma! are the original data values, and their uncertainty as reported in the original paper~\cite{reynolds1994revised}.
+In the code above, the variables \texttt{mu} and \texttt{sigma} are the original data values, and their uncertainty as reported in the original paper~\cite{reynolds1994revised}.
 
 
 \section{Results}
 
 We will highlight results from two standard calibrator sources. The first source chosen is the southern-sky calibrator, J1939-6342. The second source is J1331+305 also known as 3C286\footnote{3C286 is much more complicated than simply two points of emission (R. Perley, private communication) -- there is a steep-spectrum jet, and two separated 'spots' other than the nuclear region.  Precise models of these components (one for each spectral band) are available in both AIPS and CASA.}, a calibration source that is visible both from the northern and southern hemispheres. A larger table of results for some widely used calibration sources is shown in Appendix~\ref{appendix:catalogue}.
 
-The original spectral observation data from J1939-6342 and 3C286 are shown in Figure~\ref{fig:measurements_j1939} and Figure~\ref{fig:measurements_3c286} respectively.
-Using the \lstinline!specfit! package, we draw 5000 posterior samples for the polynomial coefficients. From these posterior samples, pair plots show how individual coefficients are correlated Figure~\ref{fig:pairs_j1939} and Figure~\ref{fig:pairs_3c286}.  Finally from the polynomial model, and the covariance matrix, samples of the posterior spectra are shown in Figure~\ref{fig:posterior_pdf_j1939} and Figure~\ref{fig:posterior_pdf_3c286}. These images provide some idea of the posterior probability distribution of the model spectra for each of these sources, and show increased uncertainty in regions where there are gaps in the observations.
+The original spectral observation data from J1939-6342 and 3C286 are shown in Figure~\ref{fig:results_overall} and Figure~\ref{fig:results_overall} respectively.
+Using the \texttt{specfit} package, we draw 5000 posterior samples for the polynomial coefficients. From these posterior samples, pair plots show how individual coefficients are correlated Figure~\ref{fig:results_overall} and Figure~\ref{fig:results_overall}.  Finally from the polynomial model, and the covariance matrix, samples of the posterior spectra are shown in Figure~\ref{fig:results_overall} and Figure~\ref{fig:results_overall}. These images provide some idea of the posterior probability distribution of the model spectra for each of these sources, and show increased uncertainty in regions where there are gaps in the observations.
 
 Point estimates for the coefficients, and the corresponding correlation matrix for both these sources are calculated from the MCMC samples, these are shown in the appropriate entries in Table~\ref{tab:catalogue_original}. 
 
-Appendix~\ref{appendix:catalogue} contains a catalogue of standard calibrator source modes calculated using the \lstinline!specfit! package from the original data used for the standard catalogues~\cite{perley2013accurate, perley2017accurate} these data were kindly provided~\cite{perley_private_data}.
+Appendix~\ref{appendix:catalogue} contains a catalogue of standard calibrator source modes calculated using the \texttt{specfit} package from the original data used for the standard catalogues~\cite{perley2013accurate, perley2017accurate} these data were kindly provided~\cite{perley_private_data}.
 
 
 
@@ -254,39 +254,21 @@ Appendix~\ref{appendix:catalogue} contains a catalogue of standard calibrator so
 
 \begin{figure*}
     \centering
-    \begin{subfigure}[t]{0.5\textwidth}
-        \centering
-        \includegraphics[width=\linewidth]{j1939_measurements.pdf}
-        \caption{\label{fig:measurements_j1939}Flux Measurements for J1939-6342 from~\protect\cite{reynolds1994revised}.}
-    \end{subfigure}%
-    \begin{subfigure}[t]{0.5\textwidth}
-        \centering
-        \includegraphics[width=\linewidth]{source_3c286_spectrum.pdf}
-        \caption{\label{fig:measurements_3c286}Flux Measurements for 3C286 from \protect\cite{perley2013accurate}.}
-    \end{subfigure}
-    \begin{subfigure}[t]{0.5\textwidth}
-        \centering
-        \includegraphics[width=\linewidth]{posterior_pairs_J1939.pdf}
-        \caption{\label{fig:pairs_j1939}Posterior pair plot for the polynomial-fit coefficients for J1939-6342.}
-    \end{subfigure}%
-    \begin{subfigure}[t]{0.5\textwidth}
-        \centering
-        \includegraphics[width=\linewidth]{3c286_posterior_pairs.pdf}
-        \caption{\label{fig:pairs_3c286}Posterior pair plot for the polynomial-fit coefficients for 3C286.}
-    \end{subfigure}
-    \begin{subfigure}[t]{0.5\textwidth}
-        \centering
-        \includegraphics[width=\linewidth]{posterior_spectrum_J1939.pdf}
-        \caption{\label{fig:posterior_pdf_j1939}Posterior spectrum sampled from the polynomial model of J1939-6342.}
-    \end{subfigure}%
-    \begin{subfigure}[t]{0.5\textwidth}
-        \centering
-        \includegraphics[width=\linewidth]{posterior_spectrum_3c286.pdf}
-        \caption{\label{fig:posterior_pdf_3c286}Posterior spectrum sampled from the polynomial model of 3C286.}
-    \end{subfigure}%
-    %\includegraphics[width=0.45\linewidth]{posterior_pairs_J1939.pdf}
-    %\includegraphics[width=0.45\linewidth]{posterior_pairs_3c286.pdf}
-    \caption{MCMC inference of polynomial models from original data. Figures (\subref{fig:measurements_j1939}) and (\subref{fig:measurements_3c286}) show the original data from J1939-6342 and 3C286 respectively.  Figures (\subref{fig:pairs_j1939}) and (\subref{fig:pairs_3c286}) are pair-plots showing the correlation structure of the posterior estimates of the polynomial coefficients for J1939-6342 and 3C286. Figures (\subref{fig:posterior_pdf_j1939}) and (\subref{fig:posterior_pdf_3c286}) show the posterior PDF of the model spectra drawn from samples of the posterior distribution of polynomial coefficients taken from the MCMC chain. Greater variance is evident in regions where there are fewer original data samples.}
+    \begin{tabular}{@{}cc@{}}
+    \includegraphics[width=0.48\linewidth]{j1939_measurements.pdf} &
+    \includegraphics[width=0.48\linewidth]{source_3c286_spectrum.pdf} \\
+    (a) J1939-6342 flux measurements~\protect\cite{reynolds1994revised} &
+    (b) 3C286 flux measurements~\protect\cite{perley2013accurate} \\
+    \includegraphics[width=0.48\linewidth]{posterior_pairs_J1939.pdf} &
+    \includegraphics[width=0.48\linewidth]{3C286_posterior_pairs.pdf} \\
+    (c) J1939-6342 coefficient pair-plot &
+    (d) 3C286 coefficient pair-plot \\
+    \includegraphics[width=0.48\linewidth]{posterior_spectrum_j1939.pdf} &
+    \includegraphics[width=0.48\linewidth]{posterior_spectrum_3c286.pdf} \\
+    (e) J1939-6342 posterior spectrum &
+    (f) 3C286 posterior spectrum
+    \end{tabular}
+    \caption{MCMC inference of polynomial models from original data. Panels (a) and (b) show the original flux measurements for J1939-6342 and 3C286 respectively. Panels (c) and (d) are pair-plots showing the correlation structure of the posterior estimates of the polynomial coefficients for J1939-6342 and 3C286. Panels (e) and (f) show the posterior PDF of the model spectra drawn from samples of the posterior distribution of polynomial coefficients taken from the MCMC chain. Greater variance is evident in regions where there are fewer original data samples.}
     \label{fig:results_overall}
 \end{figure*}
 
@@ -470,13 +452,13 @@ J2323+5848 & 0.07-3.67 &  4
 \end{figure}
 
 
- In addition the MCMC inference from original data yields an estimate of the covariance structure for these models. The covariance structure is visible in posterior-pair plots (Figures~\ref{fig:pairs_j1939} and~\ref{fig:pairs_3c286}) which show that some of the coefficients are highly correlated. Referring to Table~\ref{tab:catalogue_original_2} we see for example that, for the source 3C286, the correlation between $a_1$ and $a_3$ is $-0.84$ indicating that these variables are highly anticorrelated. Inspection of the correlation-matrix column in the catalogue of Appendix~\ref{appendix:catalogue}, shows that significant correlations are present between some polynomial coefficients for all of the sources in the catalogue.
+ In addition the MCMC inference from original data yields an estimate of the covariance structure for these models. The covariance structure is visible in posterior-pair plots (Figures~\ref{fig:results_overall} and~\ref{fig:results_overall}) which show that some of the coefficients are highly correlated. Referring to Table~\ref{tab:catalogue_original_2} we see for example that, for the source 3C286, the correlation between $a_1$ and $a_3$ is $-0.84$ indicating that these variables are highly anticorrelated. Inspection of the correlation-matrix column in the catalogue of Appendix~\ref{appendix:catalogue}, shows that significant correlations are present between some polynomial coefficients for all of the sources in the catalogue.
  
- Figure~\ref{fig:posterior_pdf_j1939} and Figure~\ref{fig:posterior_pdf_3c286} show 100 samples drawn from the posterior spectrum, at each of a set of discrete frequencies. These are essentially histograms of the spectrum at each frequency. These images provide some idea of the posterior probability distribution of the model spectra for each of these sources, and show increased uncertainty in regions where there are gaps in the observations. This makes scientific sense.
+ Figure~\ref{fig:results_overall} and Figure~\ref{fig:results_overall} show 100 samples drawn from the posterior spectrum, at each of a set of discrete frequencies. These are essentially histograms of the spectrum at each frequency. These images provide some idea of the posterior probability distribution of the model spectra for each of these sources, and show increased uncertainty in regions where there are gaps in the observations. This makes scientific sense.
  
 \subsection{Comparison to posteriors inferred from original data}
 
-Data-free inference produces results that are in broad agreement with inference from original data. The posterior-pair plots for the inferred polynomial coefficients show broad agreement in the covariance structure between data-free (Figure~\ref{fig:data_free_pairs_j1939}) and inference from original data (Figure~\ref{fig:pairs_j1939}). Note that, in all cases, where original data are available, the correlation structure of the covariances inferred from original data should be used over that inferred using data-free inference. However, where only the polynomial model is available, using a covariance structure inferred using the data-free technique is preferable to ignoring correlation structure altogether.
+Data-free inference produces results that are in broad agreement with inference from original data. The posterior-pair plots for the inferred polynomial coefficients show broad agreement in the covariance structure between data-free (Figure~\ref{fig:data_free_pairs_j1939}) and inference from original data (Figure~\ref{fig:results_overall}). Note that, in all cases, where original data are available, the correlation structure of the covariances inferred from original data should be used over that inferred using data-free inference. However, where only the polynomial model is available, using a covariance structure inferred using the data-free technique is preferable to ignoring correlation structure altogether.
 
 
 \subsection{Final Conclusions}
@@ -495,7 +477,7 @@ I'd like to thank all the members of Bayesian Astronomers Anonymous (you know wh
 %%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%
 \section*{Data Availability}
 
-The data for this study are available in references~\cite{perley2013accurate} and \cite{reynolds1994revised}. Electronic copies of the necessary data are available as part of the \lstinline!specfit! package source code~\cite{Molteno_Specfit_Package}.
+The data for this study are available in references~\cite{perley2013accurate} and \cite{reynolds1994revised}. Electronic copies of the necessary data are available as part of the \texttt{specfit} package source code~\cite{Molteno_Specfit_Package}.
 
 % The inclusion of a Data Availability Statement is a requirement for articles published in MNRAS. Data Availability Statements provide a standardised format for readers to understand the availability of data underlying the research results described in the article. The statement may refer to original data generated in the course of the study or to third-party data analysed in the article. The statement should describe and provide means of access, where possible, by linking to the data or providing the required accession numbers for the relevant databases or DOIs.
 
@@ -523,7 +505,7 @@ Table~\ref{tab:catalogue_original} and Table~\ref{tab:catalogue_original_2} show
 
 
 \begin{table*}
-  \caption{Polynomial model coefficients and their covariance structure, inferred from original data for some well-known calibrator sources.  These coefficients are for a polynomial model of $\log(S)(\nu')$ as a function of log normalized frequency $\log(\nu') \equiv \log(\frac{\nu}{\nu_0})$, where we have chosen $\nu_0 = 1.0\times 10^9$. In addition, we should make explicit that in all cases $\log$ refers to the natural logarithm. Machine readable data from this table are available as part of the \lstinline!specfit! \protect\cite{Molteno_Specfit_Package} repository.}
+  \caption{Polynomial model coefficients and their covariance structure, inferred from original data for some well-known calibrator sources.  These coefficients are for a polynomial model of $\log(S)(\nu')$ as a function of log normalized frequency $\log(\nu') \equiv \log(\frac{\nu}{\nu_0})$, where we have chosen $\nu_0 = 1.0\times 10^9$. In addition, we should make explicit that in all cases $\log$ refers to the natural logarithm. Machine readable data from this table are available as part of the \texttt{specfit} \protect\cite{Molteno_Specfit_Package} repository.}
   \label{tab:catalogue_original}
 \resizebox{\textwidth}{!}{%
 \begin{tabular}{l|c|c|c|c}
@@ -538,7 +520,7 @@ Table~\ref{tab:catalogue_original} and Table~\ref{tab:catalogue_original_2} show
 \end{table*}
 
 \begin{table*}
-  \caption{Polynomial model coefficients and their covariance structure, inferred from original data for some well-known calibrator sources.  These coefficients are for a polynomial model of $\log(S)(\nu')$ as a function of log normalized frequency $\log(\nu') \equiv \log(\frac{\nu}{\nu_0})$, where we have chosen $\nu_0 = 1.0\times 10^9$. In addition, we should make explicit that in all cases $\log$ refers to the natural logarithm. Machine readable data from this table are available as part of the \lstinline!specfit! repository \protect\cite{Molteno_Specfit_Package}.}
+  \caption{Polynomial model coefficients and their covariance structure, inferred from original data for some well-known calibrator sources.  These coefficients are for a polynomial model of $\log(S)(\nu')$ as a function of log normalized frequency $\log(\nu') \equiv \log(\frac{\nu}{\nu_0})$, where we have chosen $\nu_0 = 1.0\times 10^9$. In addition, we should make explicit that in all cases $\log$ refers to the natural logarithm. Machine readable data from this table are available as part of the \texttt{specfit} repository \protect\cite{Molteno_Specfit_Package}.}
   \label{tab:catalogue_original_2}
 \resizebox{\textwidth}{!}{%
 \begin{tabular}{l|c|c|c|c}

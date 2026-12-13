@@ -3,29 +3,38 @@
 #     make develop
 # in this directory
 
-# NOTE You should use an appropriate virtual environment to install and develop this.
+# NOTE This project uses uv for package management (see pyproject.toml).
+# 'uv sync' creates/updates the managed .venv from uv.lock and installs
+# specfit in editable mode; 'uv run <cmd>' executes commands in that
+# environment.
 
 develop:
-	python -m pip install --editable .
+	uv sync
+
+lock:
+	uv lock
 
 requirements:
-	pip3 freeze > requirements.txt
+	uv pip compile pyproject.toml -o requirements.txt
 
 example:
-	python3 examples/raw_j1939_6342.py
+	uv run python examples/raw_j1939_6342.py
 
 spline:
-	python3 examples/spline_j1939.py
+	uv run python examples/spline_j1939.py
+
+test:
+	uv run pytest
 
 lint:
-	pylint --extension-pkg-whitelist=numpy --ignored-modules=numpy,tart_tools,dask,dask.array --extension-pkg-whitelist=astropy --extension-pkg-whitelist=dask specfit
+	uv run pylint --extension-pkg-whitelist=numpy --ignored-modules=numpy,tart_tools,dask,dask.array --extension-pkg-whitelist=astropy --extension-pkg-whitelist=dask specfit
 
 test_upload:
 	rm -rf specfit.egg-info dist
-	python3 setup.py sdist
-	twine upload --repository testpypi dist/*
+	uv build
+	uv publish --publish-url https://test.pypi.org/legacy/
 
 upload:
 	rm -rf specfit.egg-info dist
-	python3 setup.py sdist
-	twine upload --repository pypi dist/*
+	uv build
+	uv publish

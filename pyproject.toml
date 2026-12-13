@@ -13,7 +13,7 @@ authors = [
 ]
 description = "Infer polynomial spectral models with covariancess"
 readme = "README.md"
-requires-python = ">=3.8"
+requires-python = ">=3.10"
 classifiers = [
     "Programming Language :: Python :: 3",
     "License :: OSI Approved :: MIT License",
@@ -26,7 +26,8 @@ dependencies = [
   "matplotlib",
   "astropy",
   "scipy",
-  "numpy"
+  "numpy",
+  "pandas",
 ]
 
 [project.optional-dependencies]
@@ -37,6 +38,17 @@ test = [
 [project.urls]
 Homepage = "https://github.com/tmolteno/specfit"
 Issues = "https://github.com/tmolteno/specfit/issues"
+
+[dependency-groups]
+dev = [
+  "pytest",
+]
+
+[tool.uv]
+# uv is the package manager for this project:
+#   uv sync            create/update .venv from uv.lock and install specfit
+#   uv run pytest      run commands in the managed environment
+#   uv lock            refresh the lockfile after dependency changes
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
