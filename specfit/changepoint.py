@@ -294,20 +294,26 @@ def changepoint_summary(idata):
 
 def plot_changepoint(idata, freq, mu, sigma, nu0, outfile=None,
                      title=None, n_points=400, summary=None,
-                     x_ghz=False):
+                     peak=None, x_ghz=True):
     """Publication-ready plot of a fitted changepoint model.
 
     Draws the data with error bars, the posterior median spectrum with its 68%
-    credible band, a least-squares-style broken line is not drawn (use the
-    piecewise spline for that), and marks the inferred break frequency and its
-    68% credible interval.
+    credible band, marks the inferred break frequency (and its 68% credible
+    interval), and optionally the GPS peak frequency.
+
+    The frequency axis is always rendered in GHz: the data, the model curve and
+    the break/peak markers are all divided by 1e9 so they share a single
+    consistent scale. This avoids the previous behaviour in which the data were
+    plotted in Hz while the summary values were in GHz, which left the data off
+    by a factor of 1e9.
 
     Parameters
     ----------
     idata : az.InferenceData
         Posterior from changepoint_inference.
     freq, mu, sigma, nu0 : array-like, float
-        The data the model was fitted to. freq and sigma are in the same units.
+        The data the model was fitted to. freq and sigma are in the same units
+        (Hz or GHz); they are converted to GHz for plotting.
     outfile : str, optional
         If given, save the figure to this path (e.g. "break.pdf").
     title : str, optional
@@ -316,9 +322,13 @@ def plot_changepoint(idata, freq, mu, sigma, nu0, outfile=None,
         Number of grid points for the posterior curve.
     summary : dict, optional
         Precomputed summary from changepoint_summary (recomputed if None).
+        Its values are in the units of freq.
+    peak : dict, optional
+        Result of changepoint_peak (in the units of freq). If given, the GPS
+        peak frequency and its 68% interval are marked on the figure.
     x_ghz : bool, optional
-        If True, plot the frequency axis in GHz and label it accordingly.
-        The summary values are always in the units of freq.
+        Deprecated; the axis is always plotted in GHz. Kept for backward
+        compatibility and ignored.
 
     Returns
     -------
@@ -335,44 +345,44 @@ def plot_changepoint(idata, freq, mu, sigma, nu0, outfile=None,
     if summary is None:
         summary = changepoint_summary(idata)
 
-    # The summary (cp, cp_lo, cp_hi) is in the same units as freq. When the
-    # axis is to be shown in GHz, convert everything to GHz so the data,
-    # model curve and break markers all share one scale.
-    if x_ghz:
-        freq = freq / 1e9
-        x_plot = np.exp(x_grid) / 1e9
-        cp = summary["cp_median"] / 1e9
-        cp_lo = summary["cp_lo"] / 1e9
-        cp_hi = summary["cp_hi"] / 1e9
-    else:
-        x_plot = np.exp(x_grid)
-        cp = summary["cp_median"]
-        cp_lo = summary["cp_lo"]
-        cp_hi = summary["cp_hi"]
+    # Everything is rendered in GHz so data, curve, and markers share one scale.
+    # x_grid = log(freq/nu0), so exp(x_grid)*nu0 = freq in Hz; divide by 1e9 for GHz.
+    freq_ghz = freq / 1e9
+    x_plot_ghz = np.exp(x_grid) * nu0 / 1e9
+    cp = summary["cp_median"] / 1e9
+    cp_lo = summary["cp_lo"] / 1e9
+    cp_hi = summary["cp_hi"] / 1e9
     c_med = summary["c_median"]
 
     fig, ax = plt.subplots(figsize=(6, 4.5))
-    ax.errorbar(freq, mu, yerr=sigma, fmt="o", ms=4, color="black",
+    ax.errorbar(freq_ghz, mu, yerr=sigma, fmt="o", ms=4, color="black",
                 label="data", zorder=3)
-    ax.plot(x_plot, np.exp(curve["median"]), color="C1",
+    ax.plot(x_plot_ghz, np.exp(curve["median"]), color="C1",
             label="changepoint model (median)", zorder=4)
-    ax.fill_between(x_plot, np.exp(curve["lo"]), np.exp(curve["hi"]),
+    ax.fill_between(x_plot_ghz, np.exp(curve["lo"]), np.exp(curve["hi"]),
                     color="C1", alpha=0.25, label="68% credible band",
                     zorder=2)
 
-    unit = "GHz" if x_ghz else ""
     for j in range(cp.size):
         ax.axvline(cp[j], color="C3", ls="-.", alpha=0.8,
-                   label=(f"break {j + 1}: {cp[j]:.2f}{unit} "
+                   label=(f"break {j + 1}: {cp[j]:.2f} GHz "
                           f"[{cp_lo[j]:.2f}, {cp_hi[j]:.2f}], "
                           f"$\\Delta\\alpha$={c_med[j]:+.2f}"))
 
+    if peak is not None:
+        pk = peak["peak_median"] / 1e9
+        pk_lo = peak["peak_lo"] / 1e9
+        pk_hi = peak["peak_hi"] / 1e9
+        pk_flux = peak["peak_flux_median"]
+        ax.plot(pk, pk_flux, "k*", ms=14, zorder=6,
+                label=f"peak {pk:.2f} GHz")
+        ax.errorbar([pk], [pk_flux],
+                    xerr=[[pk - pk_lo], [pk_hi - pk]],
+                    fmt="none", ecolor="k", capsize=3, zorder=5)
+
     ax.set_xscale("log")
     ax.set_yscale("log")
-    if x_ghz:
-        ax.set_xlabel("Frequency (GHz)")
-    else:
-        ax.set_xlabel("Frequency")
+    ax.set_xlabel("Frequency (GHz)")
     ax.set_ylabel("Flux density")
     if title:
         ax.set_title(title)
@@ -409,17 +419,37 @@ def fit_changepoint(freq, mu, sigma, nu0, n_samples=2000, n_chains=4,
     Returns
     -------
     summary : dict
-        Posterior summary (see changepoint_summary).
+        Posterior summary (see changepoint_summary). Keys include the break
+        frequencies and, when a peak is detected, "peak_median", "peak_lo",
+        "peak_hi", "peak_flux_median" (in the units of freq).
     idata : az.InferenceData
         Full posterior samples.
     """
     name = title if title else "source"
+    freq = np.asarray(freq, dtype=float)
     idata, _ = changepoint_inference(name, freq, mu, sigma, nu0,
                                      n_samples=n_samples, n_chains=n_chains,
                                      n_changepoints=n_changepoints,
                                      w_sigma=w_sigma, target_accept=target_accept,
                                      cache=cache)
     summary = changepoint_summary(idata)
+
+    # Locate the GPS peak (turnover) of the posterior spectrum on a grid
+    # spanning the data. The peak is only meaningful when the spectrum actually
+    # turns over (a maximum strictly inside the data range); otherwise the peak
+    # sits at a grid edge and is not reported.
+    x_grid = np.linspace(np.log(freq.min() / nu0), np.log(freq.max() / nu0),
+                         2000)
+    peak = changepoint_peak(idata, x_grid, nu0=nu0)
+    peak_idx = np.argmax(np.exp(peak["median"]))
+    interior = 0 < peak_idx < len(x_grid) - 1
+    if interior:
+        summary["peak_median"] = peak["peak_median"]
+        summary["peak_lo"] = peak["peak_lo"]
+        summary["peak_hi"] = peak["peak_hi"]
+        summary["peak_flux_median"] = peak["peak_flux_median"]
+
+    # Plot in GHz so the data, curve and markers share one consistent scale.
     plot_changepoint(idata, freq, mu, sigma, nu0, outfile=outfile,
-                     title=title, summary=summary)
+                     title=title, summary=summary, peak=peak if interior else None)
     return summary, idata

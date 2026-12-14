@@ -44,9 +44,12 @@ freq = freq_ghz * 1e9
 
 
 def main():
-    # Fit one changepoint and write the plot in one call. (The __main__ guard
-    # is required: pymc multi-chain sampling uses a forkserver that re-imports
-    # this module, so the fit must not run at import time.)
+    # Fit one changepoint and write the plot in one call. The package function
+    # performs the GPS peak analysis and marks the peak on the figure, which is
+    # always rendered in GHz so the data, curve and markers share one scale.
+    # (The __main__ guard is required: pymc multi-chain sampling uses a
+    # forkserver that re-imports this module, so the fit must not run at
+    # import time.)
     summary, idata = sf.fit_changepoint(
         freq, mu, sigma, NU0,
         n_samples=2000, n_chains=4, n_changepoints=1,
@@ -59,14 +62,11 @@ def main():
     print("68% CI (GHz):", summary["cp_lo"] / 1e9, summary["cp_hi"] / 1e9)
     print("Spectral-index change:", summary["c_median"])
     print("Transition width:", summary["w_median"])
-
-    # J1939-6342 is a gigahertz-peaked-spectrum (GPS) source: its spectrum rises
-    # to a peak and then falls. Locate the peak of the posterior spectrum.
-    x = np.linspace(np.log(freq.min() / NU0), np.log(freq.max() / NU0), 2000)
-    peak = sf.changepoint_peak(idata, x, nu0=NU0)
-    print("Peak frequency (GHz):", peak["peak_median"] / 1e9)
-    print("Peak 68% CI (GHz):", peak["peak_lo"] / 1e9, peak["peak_hi"] / 1e9)
-    print("Peak flux (Jy):", peak["peak_flux_median"])
+    if "peak_median" in summary:
+        print("Peak frequency (GHz):", summary["peak_median"] / 1e9)
+        print("Peak 68% CI (GHz):", summary["peak_lo"] / 1e9,
+              summary["peak_hi"] / 1e9)
+        print("Peak flux (Jy):", summary["peak_flux_median"])
     print("Wrote changepoint_j1939.pdf")
 
 
