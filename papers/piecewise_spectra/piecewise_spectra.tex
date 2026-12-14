@@ -14,11 +14,8 @@
 \usepackage{amsmath}	% Advanced maths commands
 \usepackage{amssymb}	% Extra maths symbols
 % \usepackage{listings}  % not installed
-% \usepackage{subcaption}  % not installed
 \usepackage{longtable}
-\usepackage{caption}	% \captionof for non-floating figures
 \usepackage{subcaption}	% subfigure captions for multi-panel figures
-\usepackage{float}	% [H] placement: figure exactly where it appears
 
 % \lstset removed (listings not installed)
 
@@ -26,20 +23,6 @@
 
 %%%%% AUTHORS - PLACE YOUR OWN COMMANDS HERE %%%%%
 \newcommand{\orcid}[1]{\href{https://orcid.org/#1}{\includegraphics[width=8pt]{orcid.png}}}
-
-% A figure that does not float: it is placed exactly where it appears in the
-% source, so it flows with the text instead of being deferred to the top of a
-% later page. Uses \captionof (caption package) so the figure is numbered and
-% referenced like a normal float but never floats. Usage:
-%   \nonfig{<width fraction>}{<graphic file>}{<caption>}{<label>}
-\newcommand{\nonfig}[4]{%
-  \begin{center}
-  \includegraphics[width=#1\linewidth]{#2}%
-  \captionof{figure}{#3}%
-  \label{#4}
-  \end{center}
-  \vspace{6pt}
-}
 
 \title[Piecewise Spectral Models]{Piecewise Polynomial Models of Radio Flux-Calibrator Spectra}
 
@@ -263,7 +246,12 @@ Figure~\ref{fig:fits} shows six representative cases. J0133$-$3629 (top left) is
 
 A distinct advantage of the piecewise-linear models is that the knot positions are \emph{spectral breaks}---the frequencies at which the spectral index changes (Section~2.1.3). Such breaks arise from synchrotron self-absorption at low frequencies~\citep{pacholczyk1970radio}, from the transition to the optically thin regime in compact sources~\citep{odea1998compact}, and from radiative ageing of the relativistic electron population at high frequencies~\citep{JaffePerola1973, murgia2003spectral}. They are physically meaningful quantities that the polynomial model does not expose.
 
-\nonfig{1.0}{fig_changepoint.pdf}{Bayesian changepoint inference for J0133$-$3629. The Bayesian changepoint posterior median (solid) with its $68\%$ credible band (shaded) and the $68\%$ credible interval on the break frequency (vertical shaded region) localise the spectral break near $0.5$~GHz, in agreement with the piecewise-linear least-squares fit (dashed) and its knot (dotted).}{fig:changepoint}
+\begin{figure}
+    \centering
+    \includegraphics[width=\linewidth]{fig_changepoint.pdf}
+    \caption{Bayesian changepoint inference for J0133$-$3629. The Bayesian changepoint posterior median (solid) with its $68\%$ credible band (shaded) and the $68\%$ credible interval on the break frequency (vertical shaded region) localise the spectral break near $0.5$~GHz, in agreement with the piecewise-linear least-squares fit (dashed) and its knot (dotted).}
+    \label{fig:changepoint}
+\end{figure}
 
 Figure~\ref{fig:changepoint} shows the Bayesian changepoint posterior for J0133$-$3629: fitting a broken power law $\log S = a + b\log\nu + c\,w\,\mathrm{softplus}((\log\nu - \log\nu_{\mathrm{cp}})/w)$, in which $c$ is the change in spectral index across the break and $w$ its smooth-transition width, the posterior localises the break at $\nu_{\mathrm{cp}} = 0.51$~GHz with a $68\%$ credible interval of $[0.50, 0.53]$~GHz, in good agreement with the least-squares piecewise-linear knot near $0.5$~GHz. The agreement between the two independent approaches---least-squares knot placement and Bayesian changepoint inference---supports the interpretation of the knot as a physical spectral break. For sources with multiple breaks (e.g.\ 3C348 at $0.46$, $1.64$ and $5.64$~GHz) the piecewise model provides a compact, interpretable summary of the spectral structure.
 
@@ -273,7 +261,12 @@ The changepoint model also provides a natural way to locate the \emph{peak} freq
 
 We illustrate this with the southern calibrator J1939$-$6342, which is a GPS source: its spectrum rises from $6.2$~Jy at $0.41$~GHz to a maximum near $1.4$~GHz and then falls to $2.8$~Jy at $8.6$~GHz (Figure~\ref{fig:gps}).
 
-\nonfig{1.0}{fig_gps_j1939.pdf}{Bayesian changepoint inference for the GPS calibrator J1939$-$6342. The spectrum rises to a peak and then falls; the changepoint model localises the turnover at $1.38$~GHz (vertical dash--dot line with the shaded $68\%$ interval $[1.26, 1.49]$~GHz) with spectral-index change $c = -2.16$. The peak of the posterior-predictive spectrum (star) is at $1.35$~GHz ($68\%$ interval $[1.29, 1.41]$~GHz), consistent with the break and with the maximum of the measured data.}{fig:gps}
+\begin{figure}
+    \centering
+    \includegraphics[width=\linewidth]{fig_gps_j1939.pdf}
+    \caption{Bayesian changepoint inference for the GPS calibrator J1939$-$6342. The spectrum rises to a peak and then falls; the changepoint model localises the turnover at $1.38$~GHz (vertical dash--dot line with the shaded $68\%$ interval $[1.26, 1.49]$~GHz) with spectral-index change $c = -2.16$. The peak of the posterior-predictive spectrum (star) is at $1.35$~GHz ($68\%$ interval $[1.29, 1.41]$~GHz), consistent with the break and with the maximum of the measured data.}
+    \label{fig:gps}
+\end{figure}
 
 Fitting the changepoint model to the Reynolds~\cite{reynolds1994revised} measurements, the posterior localises the break (turnover) at $\nu_{\mathrm{cp}} = 1.38$~GHz with a $68\%$ credible interval of $[1.26, 1.49]$~GHz and a spectral-index change of $c = -2.16$ (Figure~\ref{fig:gps}). The peak of the posterior-predictive spectrum is at $1.35$~GHz with a $68\%$ credible interval of $[1.29, 1.41]$~GHz, in agreement with the break frequency and with the maximum of the measured spectrum. This demonstrates that the changepoint machinery, originally introduced for spectral-index breaks, also recovers the physically distinct GPS turnover frequency, and does so with a properly quantified uncertainty.
 
