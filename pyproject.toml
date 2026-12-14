@@ -7,7 +7,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "specfit"
-version = "0.6.0b2"
+version = "0.6.0b3"
 authors = [
   { name = "Tim Molteno", email = "tim@elec.ac.nz" }
 ]
