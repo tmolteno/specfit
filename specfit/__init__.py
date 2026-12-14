@@ -5,4 +5,4 @@ from .splines import  spline_inference, get_spline_model, get_knots, get_spline_
 from .natural_spline import NaturalCubicSpline
 from .changepoint import (get_changepoint_model, changepoint_inference,
                           changepoint_curve, changepoint_summary,
-                          plot_changepoint, fit_changepoint)
+                          changepoint_peak, plot_changepoint, fit_changepoint)

@@ -49,7 +49,7 @@ NU_0 = 1.0e9
 STARS = [
     "J0133", "For_A", "3C48", "3C123", "J0444", "3C138", "PicA", "3C144",
     "3C147", "3C196", "3C218", "3C274", "3C286", "3C295", "3C348", "3C353",
-    "3C380", "3C405", "3C444", "3C461", "J1939",
+    "3C380", "3C405", "3C444", "3C461", "J1939", "J0408",
 ]
 
 FULL_NAMES = {
@@ -74,6 +74,7 @@ FULL_NAMES = {
     '3C444': ['J2214-1701', '3C444'],
     '3C461': ['J2323+5848', '3C461', 'Cassiopeia A'],
     'J1939': ['J1939-6342', '1934-638'],
+    'J0408': ['J0408-6545', 'PKS B0407-65', '0407-65'],
 }
 
 # Southern-hemisphere calibrators not in the Perley--Butler file. J1939-6342
@@ -100,8 +101,44 @@ J1939_MEASUREMENTS = np.array([
     [8.640, 2.81, 5.0],
 ])
 
-# Sources whose data come from J1939_MEASUREMENTS rather than 2016Flux-B.dat.
-EXTERNAL_SOURCES = {"J1939"}
+# J0408-6545 (PKS B0407-65) is the MeerKAT bandpass calibrator. Its spectrum is
+# not a set of independent point measurements but the published MeerKAT/SDP
+# spectral model
+#     log10(S/Jy) = a + b*x + c*x^2 + d*x^3,  x = log10(nu/MHz),
+#     a = -0.9790, b = 3.3662, c = -1.1216, d = 0.0861,
+# used by the MeerKAT calibration pipeline. The model is validated against two
+# independent anchors: 17.11 Jy at 1284 MHz (MIGHTEE quote 17.07 Jy, Heywood et
+# al. 2021) and 27.5 Jy at 816 MHz (MeerKAT UHF sky model, 27.4 Jy). The
+# measurement grid below samples that model at the MeerKAT L-, S- and C-band
+# centres; the 22 GHz point is an extrapolation of the model and carries an
+# inflated (10%) uncertainty.
+J0408_MODEL_COEFFS = (-0.9790, 3.3662, -1.1216, 0.0861)
+
+
+def j0408_model_flux(freq_ghz):
+    """The published J0408-6545 spectral model in Jy, at frequencies in GHz."""
+    a, b, c, d = J0408_MODEL_COEFFS
+    x = np.log10(np.asarray(freq_ghz, dtype=float) * 1e3)  # nu in MHz
+    return 10.0 ** (a + b * x + c * x ** 2 + d * x ** 3)
+
+
+J0408_MEASUREMENTS = np.array([
+    [0.843, 26.61, 3.0],
+    [0.855, 26.24, 3.0],
+    [1.284, 17.11, 3.0],
+    [1.400, 15.52, 3.0],
+    [1.712, 12.29, 3.0],
+    [2.295, 8.59, 3.0],
+    [2.378, 8.22, 3.0],
+    [4.800, 3.23, 3.0],
+    [8.415, 1.45, 3.0],
+    [8.640, 1.39, 3.0],
+    [22.00, 0.35, 10.0],
+])
+
+# Sources whose data are not in 2016Flux-B.dat: J1939 from J1939_MEASUREMENTS,
+# J0408 from J0408_MEASUREMENTS.
+EXTERNAL_SOURCES = {"J1939", "J0408"}
 
 # Polynomial orders fitted for every source.
 POLY_ORDERS = [2, 3, 4, 5, 6]
@@ -185,6 +222,22 @@ def fit_j1939(name):
     freq = np.asarray(freq_ghz, dtype=float) * 1e9
     return fit_measurements(name, np.asarray(mu, dtype=float),
                             np.asarray(pct, dtype=float), freq)
+
+
+def fit_j0408(name):
+    """Fit polynomial and piecewise models for J0408-6545 (MeerKAT SDP model).
+
+    J0408-6545 is the MeerKAT bandpass calibrator; its spectrum comes from
+    J0408_MEASUREMENTS (freq_GHz, flux_Jy, percent_uncertainty), sampled from
+    the published MeerKAT/SDP spectral model.
+    """
+    freq_ghz, mu, pct = J0408_MEASUREMENTS.T
+    freq = np.asarray(freq_ghz, dtype=float) * 1e9
+    return fit_measurements(name, np.asarray(mu, dtype=float),
+                            np.asarray(pct, dtype=float), freq)
+
+
+EXTERNAL_FITTERS = {"J1939": fit_j1939, "J0408": fit_j0408}
 
 
 def fit_measurements(name, mu, err_pct, freq):
@@ -391,8 +444,8 @@ def main():
     with h5py.File(hdf5_path, "w") as h5file:
         for name in STARS:
             print(f"=== Fitting {name} ===")
-            if name in EXTERNAL_SOURCES:
-                results, (best_key, best) = fit_j1939(name)
+            if name in EXTERNAL_FITTERS:
+                results, (best_key, best) = EXTERNAL_FITTERS[name](name)
             else:
                 results, (best_key, best) = fit_source(name, data)
             results_by_source[name] = results

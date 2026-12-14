@@ -266,3 +266,57 @@ def test_changepoint_plot_returns_axes_and_handles_none_outfile():
     assert ax.get_title() == "no outfile"
     import matplotlib.pyplot as plt
     plt.close(fig)
+
+
+def test_changepoint_peak_locates_gps_turnover():
+    """changepoint_peak recovers the injected turnover of a GPS spectrum.
+
+    A synthetic spectrum that rises to a maximum and then falls is fitted with
+    the changepoint model. In the model's parameterisation the slope below the
+    break is b and above it is b + c, so a peak (a turnover from a rising to a
+    falling spectrum) requires c < 0; with c_true = -1.5 and b = +0.5 the
+    spectrum rises below cp and falls above it. The peak of the posterior curve
+    must land near the injected break frequency.
+    """
+    rng = np.random.default_rng(3)
+    cp_ghz, c_true, w_true = 1.5, -1.5, 0.1
+    freq_ghz = np.geomspace(0.4, 8.0, 40)
+    freq = freq_ghz * 1e9
+    x = np.log(freq_ghz)
+    a, b = 3.0, 0.5
+    logS = a + b * x + c_true * w_true * np.logaddexp(0.0, (x - np.log(cp_ghz)) / w_true)
+    S = np.exp(logS) * (1.0 + rng.normal(0, 0.02, len(freq)))
+    sigma = S * 0.02
+    idata, _ = sf.changepoint_inference("gps", freq, S, sigma, NU0,
+                                        n_samples=300, n_chains=2,
+                                        target_accept=0.9)
+    x_grid = np.linspace(np.log(freq.min() / NU0), np.log(freq.max() / NU0), 500)
+    peak = sf.changepoint_peak(idata, x_grid, nu0=NU0)
+    # The peak must be bracketed by the 68% interval or within 0.5 GHz.
+    assert peak["peak_lo"] < cp_ghz * 1e9 < peak["peak_hi"] or \
+           abs(peak["peak_median"] - cp_ghz * 1e9) < 0.5e9
+
+
+def test_changepoint_plot_x_ghz_relabels_axis(fitted_j0133_like):
+    """x_ghz=True puts the axis label and break annotation in GHz.
+
+    Regression test: the data are plotted in Hz but the summary is reported in
+    the same units; a user plotting with freq in Hz and x_ghz=True gets a
+    'Frequency (GHz)' label and a break marker labelled in GHz (cp / 1e9),
+    not in Hz.
+    """
+    idata, _, (freq, S, sigma, nu0) = fitted_j0133_like
+    import matplotlib.pyplot as plt
+    fig, ax = sf.plot_changepoint(idata, freq, S, sigma, nu0, x_ghz=True)
+    assert ax.get_xlabel() == "Frequency (GHz)"
+    # The break legend label must be in GHz (a small number), not Hz.
+    labels = [t.get_text() for t in ax.get_legend().get_texts()]
+    assert any("break 1:" in t and "GHz" in t for t in labels)
+    # The vline is drawn in GHz (summary cp divided by 1e9), matching the
+    # converted data axis -- not in Hz.
+    summ = sf.changepoint_summary(idata)
+    vlines = [float(np.mean(ln.get_xdata())) for ln in ax.get_lines()
+              if ln.get_linestyle() in ("-.", ":")]
+    assert any(abs(v - summ["cp_median"][0] / 1e9) / (summ["cp_median"][0] / 1e9) < 1e-6
+               for v in vlines)
+    plt.close(fig)

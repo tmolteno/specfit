@@ -52,13 +52,21 @@ def main():
         n_samples=2000, n_chains=4, n_changepoints=1,
         target_accept=0.95,
         outfile="changepoint_j1939.pdf",
-        title="J1939-6342: spectral break",
+        title="J1939-6342: GPS turnover",
     )
 
     print("Break frequency (GHz):", summary["cp_median"] / 1e9)
     print("68% CI (GHz):", summary["cp_lo"] / 1e9, summary["cp_hi"] / 1e9)
     print("Spectral-index change:", summary["c_median"])
     print("Transition width:", summary["w_median"])
+
+    # J1939-6342 is a gigahertz-peaked-spectrum (GPS) source: its spectrum rises
+    # to a peak and then falls. Locate the peak of the posterior spectrum.
+    x = np.linspace(np.log(freq.min() / NU0), np.log(freq.max() / NU0), 2000)
+    peak = sf.changepoint_peak(idata, x, nu0=NU0)
+    print("Peak frequency (GHz):", peak["peak_median"] / 1e9)
+    print("Peak 68% CI (GHz):", peak["peak_lo"] / 1e9, peak["peak_hi"] / 1e9)
+    print("Peak flux (Jy):", peak["peak_flux_median"])
     print("Wrote changepoint_j1939.pdf")
 
 

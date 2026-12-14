@@ -199,6 +199,69 @@ def changepoint_curve(idata, x, nu0=1.0e9, n_changepoints=None):
     return {"median": median, "lo": lo, "hi": hi, "samples": samples}
 
 
+def changepoint_peak(idata, x, nu0=1.0e9):
+    """Locate the peak (turnover) of the posterior-predictive spectrum.
+
+    For a gigahertz-peaked-spectrum (GPS) source the spectrum rises to a
+    maximum and then falls; the break frequency of the changepoint model is
+    the turnover. This evaluates the posterior on a grid of log(freq/nu0) and
+    returns the frequency of the maximum of the posterior-median spectrum,
+    together with a 68% credible interval obtained by taking the argmax of
+    each posterior draw.
+
+    Parameters
+    ----------
+    idata : az.InferenceData
+        Posterior from changepoint_inference.
+    x : array-like
+        Grid of log(freq/nu0) values spanning the data range.
+    nu0 : float
+        Reference frequency used in the fit (converts the grid back to Hz).
+
+    Returns
+    -------
+    dict with keys:
+        peak_median : float
+            Frequency (same units as exp(x)*nu0) of the maximum of the
+            posterior-median spectrum.
+        peak_lo, peak_hi : float
+            16th and 84th percentiles of the per-draw peak frequency.
+        peak_flux_median : float
+            Posterior-median flux density at the peak.
+        nu : ndarray
+            The frequency grid (exp(x)*nu0), for plotting.
+        median, lo, hi : ndarray
+            Posterior-median spectrum and its 68% band on that grid
+            (as from changepoint_curve).
+    """
+    x = np.asarray(x, dtype=float)
+    curve = changepoint_curve(idata, x, nu0=nu0)
+    nu = np.exp(x) * nu0
+
+    # Per-draw peak frequency: argmax over the grid of each posterior draw.
+    # The curve is in log space (log S), so the argmax is unaffected by the
+    # transform; the peak frequency is the same in either space.
+    peak_idx = np.argmax(curve["samples"], axis=1)
+    peak_nu = nu[peak_idx]
+    peak_median = float(np.median(peak_nu))
+
+    # Flux at the peak: the posterior-median spectrum (in linear Jy) evaluated
+    # at the peak frequency. curve["median"] is log S, so exponentiate it.
+    peak_flux = float(np.exp(np.interp(np.log(peak_median / nu0), x,
+                                       curve["median"])))
+
+    return {
+        "peak_median": peak_median,
+        "peak_lo": float(np.percentile(peak_nu, 16)),
+        "peak_hi": float(np.percentile(peak_nu, 84)),
+        "peak_flux_median": peak_flux,
+        "nu": nu,
+        "median": curve["median"],
+        "lo": curve["lo"],
+        "hi": curve["hi"],
+    }
+
+
 def changepoint_summary(idata):
     """Summarise the posterior break frequencies and index changes.
 
@@ -230,7 +293,8 @@ def changepoint_summary(idata):
 
 
 def plot_changepoint(idata, freq, mu, sigma, nu0, outfile=None,
-                     title=None, n_points=400, summary=None):
+                     title=None, n_points=400, summary=None,
+                     x_ghz=False):
     """Publication-ready plot of a fitted changepoint model.
 
     Draws the data with error bars, the posterior median spectrum with its 68%
@@ -243,7 +307,7 @@ def plot_changepoint(idata, freq, mu, sigma, nu0, outfile=None,
     idata : az.InferenceData
         Posterior from changepoint_inference.
     freq, mu, sigma, nu0 : array-like, float
-        The data the model was fitted to.
+        The data the model was fitted to. freq and sigma are in the same units.
     outfile : str, optional
         If given, save the figure to this path (e.g. "break.pdf").
     title : str, optional
@@ -252,6 +316,9 @@ def plot_changepoint(idata, freq, mu, sigma, nu0, outfile=None,
         Number of grid points for the posterior curve.
     summary : dict, optional
         Precomputed summary from changepoint_summary (recomputed if None).
+    x_ghz : bool, optional
+        If True, plot the frequency axis in GHz and label it accordingly.
+        The summary values are always in the units of freq.
 
     Returns
     -------
@@ -268,28 +335,44 @@ def plot_changepoint(idata, freq, mu, sigma, nu0, outfile=None,
     if summary is None:
         summary = changepoint_summary(idata)
 
+    # The summary (cp, cp_lo, cp_hi) is in the same units as freq. When the
+    # axis is to be shown in GHz, convert everything to GHz so the data,
+    # model curve and break markers all share one scale.
+    if x_ghz:
+        freq = freq / 1e9
+        x_plot = np.exp(x_grid) / 1e9
+        cp = summary["cp_median"] / 1e9
+        cp_lo = summary["cp_lo"] / 1e9
+        cp_hi = summary["cp_hi"] / 1e9
+    else:
+        x_plot = np.exp(x_grid)
+        cp = summary["cp_median"]
+        cp_lo = summary["cp_lo"]
+        cp_hi = summary["cp_hi"]
+    c_med = summary["c_median"]
+
     fig, ax = plt.subplots(figsize=(6, 4.5))
     ax.errorbar(freq, mu, yerr=sigma, fmt="o", ms=4, color="black",
                 label="data", zorder=3)
-    ax.plot(np.exp(x_grid), np.exp(curve["median"]), color="C1",
+    ax.plot(x_plot, np.exp(curve["median"]), color="C1",
             label="changepoint model (median)", zorder=4)
-    ax.fill_between(np.exp(x_grid), np.exp(curve["lo"]), np.exp(curve["hi"]),
+    ax.fill_between(x_plot, np.exp(curve["lo"]), np.exp(curve["hi"]),
                     color="C1", alpha=0.25, label="68% credible band",
                     zorder=2)
 
-    cp_ghz = summary["cp_median"]
-    cp_lo = summary["cp_lo"]
-    cp_hi = summary["cp_hi"]
-    c_med = summary["c_median"]
-    for j in range(cp_ghz.size):
-        ax.axvline(cp_ghz[j], color="C3", ls="-.", alpha=0.8,
-                   label=(f"break {j + 1}: {cp_ghz[j]:.2f} "
+    unit = "GHz" if x_ghz else ""
+    for j in range(cp.size):
+        ax.axvline(cp[j], color="C3", ls="-.", alpha=0.8,
+                   label=(f"break {j + 1}: {cp[j]:.2f}{unit} "
                           f"[{cp_lo[j]:.2f}, {cp_hi[j]:.2f}], "
                           f"$\\Delta\\alpha$={c_med[j]:+.2f}"))
 
     ax.set_xscale("log")
     ax.set_yscale("log")
-    ax.set_xlabel("Frequency (GHz)" if abs(nu0 - 1.0e9) < 1 else "Frequency")
+    if x_ghz:
+        ax.set_xlabel("Frequency (GHz)")
+    else:
+        ax.set_xlabel("Frequency")
     ax.set_ylabel("Flux density")
     if title:
         ax.set_title(title)
