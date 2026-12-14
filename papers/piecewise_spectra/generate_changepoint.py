@@ -89,35 +89,18 @@ def main():
     cp_ci = (float(summary["cp_lo"][0]) / 1e9, float(summary["cp_hi"][0]) / 1e9)
     c_median = float(summary["c_median"][0])
 
-    # Re-plot the package posterior curve with the least-squares overlay.
-    fig, ax = plt.subplots(figsize=(6, 4.5))
-    ax.errorbar(freq, S, yerr=sigma_lin, fmt="o", ms=4, color="black",
-                label="data", zorder=3)
+    # Draw the figure with the package function so it matches the style of the
+    # GPS figure (same colours, credible band, break markers), then overlay the
+    # least-squares piecewise-linear fit for comparison.
+    fig, ax = sf.plot_changepoint(idata, freq_hz, S, sigma_lin, NU0,
+                                  title=f"{NAME}: spectral break",
+                                  summary=summary)
     ax.plot(np.exp(xq), np.exp(ls_fit), "--", color="C0",
             label="piecewise linear (least squares)")
-
-    curve = sf.changepoint_curve(idata, xq, nu0=NU0)
-    freq_plot = np.exp(xq)
-    ax.plot(freq_plot, np.exp(curve["median"]), color="C1",
-            label="Bayesian changepoint (median)")
-    ax.fill_between(freq_plot, np.exp(curve["lo"]), np.exp(curve["hi"]),
-                    color="C1", alpha=0.25, label="68% credible band")
-
     ax.axvline(knot_ghz, color="C0", ls=":", alpha=0.6,
                label=f"LS knot {knot_ghz:.2f} GHz")
-    ax.axvline(cp_median, color="C1", ls="-.",
-               label=f"Bayesian break {cp_median:.2f} GHz")
-    ax.fill_betweenx(ax.get_ylim(), cp_ci[0], cp_ci[1], color="C1", alpha=0.2,
-                     label=(f"68% CI [{cp_ci[0]:.2f}, {cp_ci[1]:.2f}] GHz, "
-                            f"$\\Delta\\alpha$={c_median:+.2f}"))
-
-    ax.set_xscale("log")
-    ax.set_yscale("log")
-    ax.set_xlabel("Frequency (GHz)")
-    ax.set_ylabel("Flux density (Jy)")
-    ax.set_title(f"{NAME}: spectral break")
+    # Rebuild the legend so the overlay lines are included.
     ax.legend(fontsize=7, loc="best")
-    fig.tight_layout()
 
     out = os.path.join(HERE, "fig_changepoint.pdf")
     fig.savefig(out)

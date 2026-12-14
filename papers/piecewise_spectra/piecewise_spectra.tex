@@ -16,6 +16,7 @@
 % \usepackage{listings}  % not installed
 % \usepackage{subcaption}  % not installed
 \usepackage{longtable}
+\usepackage{caption}	% \captionof for non-floating figures
 
 % \lstset removed (listings not installed)
 
@@ -23,6 +24,20 @@
 
 %%%%% AUTHORS - PLACE YOUR OWN COMMANDS HERE %%%%%
 \newcommand{\orcid}[1]{\href{https://orcid.org/#1}{\includegraphics[width=8pt]{orcid.png}}}
+
+% A figure that does not float: it is placed exactly where it appears in the
+% source, so it flows with the text instead of being deferred to the top of a
+% later page. Uses \captionof (caption package) so the figure is numbered and
+% referenced like a normal float but never floats. Usage:
+%   \nonfig{<width fraction>}{<graphic file>}{<caption>}{<label>}
+\newcommand{\nonfig}[4]{%
+  \begin{center}
+  \includegraphics[width=#1\linewidth]{#2}%
+  \captionof{figure}{#3}%
+  \label{#4}
+  \end{center}
+  \vspace{6pt}
+}
 
 \title[Piecewise Spectral Models]{Piecewise Polynomial Models of Radio Flux-Calibrator Spectra}
 
@@ -118,16 +133,6 @@ We present the model comparison for the full calibrator sample, the cross-valida
 
 Table~\ref{tab:catalogue} summarises the best polynomial and best piecewise model for each source, with BIC values and the difference $\Delta\mathrm{BIC} = \mathrm{BIC}_{\mathrm{piecewise}} - \mathrm{BIC}_{\mathrm{polynomial}}$. Negative values indicate that the piecewise model is preferred.
 
-Piecewise models are preferred for ten of the twenty-two sources. The improvements are largest for sources with clear spectral breaks over a limited range: J0133$-$3629 ($\Delta\mathrm{BIC} = -1366$, breaks at $0.30$, $0.30$ and $2.49$~GHz), PicA ($-38.3$, breaks at $0.45$, $0.46$ and $2.43$~GHz), For\_A ($-18.2$), 3C218 ($-10.2$), J0444$-$2809 ($-5.5$), 3C196 ($-5.7$), 3C348 ($-4.1$) and 3C274 ($-3.7$). For these sources the polynomial must reach high order to follow the break, and pays a BIC penalty for the extra correlated coefficients. The extreme $\Delta\mathrm{BIC}$ for J0133$-$3629 reflects its large low-frequency scatter relative to the quoted uncertainties (Section~4), not a genuine preference magnitude.
-
-The global polynomial is preferred for the sources with smooth, globally curved spectra: 3C147 ($\Delta\mathrm{BIC} = +164$), 3C380 ($+43$), 3C48 ($+25$), 3C444 ($+16$) and 3C138 ($+9.3$). These spectra curve across the full frequency range and a low-order polynomial captures it with fewer parameters than a spline needs knots to represent; the piecewise models for these sources require knots at or near the range boundaries, which is a signal that the piecewise family is being pushed beyond its intended use. 3C286 is a tie ($\Delta\mathrm{BIC} \approx 0$): its spectrum is well represented by both a third-order polynomial and a single-knot natural cubic.
-
-The remaining sources (3C144, 3C295, 3C353, 3C405, 3C461) are within $|\Delta\mathrm{BIC}| \le 6$ of a tie; for several of these the piecewise model is marginally preferred and provides a localised break frequency that the polynomial does not.
-
-The southern-hemisphere calibrator J1939$-$6342 provides a useful contrast. Its spectrum is smooth and nearly power-law over the ATCA band ($0.41$--$8.64$~GHz), and the two model classes are indistinguishable ($\Delta\mathrm{BIC} \approx 0$): a third-order polynomial and a single-knot natural cubic (knot at $0.54$~GHz) give the same BIC ($11.9$). This is the expected behaviour for a bright, compact calibrator whose spectrum shows no pronounced break: neither model class is favoured, and the piecewise knot simply marks a gentle curvature change rather than a physical spectral-index break. J1939$-$6342 thus anchors the southern end of the sample and confirms that the piecewise models reduce to the polynomial where the spectrum is genuinely smooth, rather than introducing spurious breaks.
-
-The second southern calibrator, J0408$-$6545, behaves differently. Its spectrum is smooth but strongly \emph{curved} over the wide $0.84$--$22$~GHz baseline, steepening from $\alpha \approx -0.35$ to $\alpha \approx -0.64$. The quadratic polynomial is preferred (BIC $8.7$), with the single-knot natural cubic close behind (BIC $9.6$, $\Delta\mathrm{BIC} = +1.0$); the higher-order polynomials and multi-knot piecewise models are all penalised by the BIC. J0408$-$6545 is the clearest example in the sample of a spectrum that is genuinely well described by a low-order global model, and it provides a clean contrast to the peaked spectrum of J1939$-$6342, which is analysed as a changepoint in Section~3.3.
-
 \begin{table*}
   \caption{Best polynomial and best piecewise models for twenty-two calibrator sources (twenty Perley--Butler sources plus the southern-hemisphere calibrators J1939$-$6342 and J0408$-$6545), ordered by source name. Columns: source; frequency range (GHz); number of measurements $n$; best polynomial order $N$ and its BIC; best piecewise model (PW = piecewise linear, NC = natural cubic) with its knot positions in GHz and its BIC; and $\Delta\mathrm{BIC} = \mathrm{BIC}_{\mathrm{piecewise}} - \mathrm{BIC}_{\mathrm{polynomial}}$ (negative favours the piecewise model). BIC values use the quoted measurement uncertainties propagated into log space, without rescaling (Section~2.2). Knot positions are the inferred spectral breaks.}
   \label{tab:catalogue}
@@ -160,6 +165,16 @@ J0408$-$6545 & 0.84--22.0 & 11 & 2 & 8.7 & NC1 (0.85) & 9.6 & $+$1.0 \\
 \end{tabular}
 }
 \end{table*}
+
+Piecewise models are preferred for ten of the twenty-two sources. The improvements are largest for sources with clear spectral breaks over a limited range: J0133$-$3629 ($\Delta\mathrm{BIC} = -1366$, breaks at $0.30$, $0.30$ and $2.49$~GHz), PicA ($-38.3$, breaks at $0.45$, $0.46$ and $2.43$~GHz), For\_A ($-18.2$), 3C218 ($-10.2$), J0444$-$2809 ($-5.5$), 3C196 ($-5.7$), 3C348 ($-4.1$) and 3C274 ($-3.7$). For these sources the polynomial must reach high order to follow the break, and pays a BIC penalty for the extra correlated coefficients. The extreme $\Delta\mathrm{BIC}$ for J0133$-$3629 reflects its large low-frequency scatter relative to the quoted uncertainties (Section~4), not a genuine preference magnitude.
+
+The global polynomial is preferred for the sources with smooth, globally curved spectra: 3C147 ($\Delta\mathrm{BIC} = +164$), 3C380 ($+43$), 3C48 ($+25$), 3C444 ($+16$) and 3C138 ($+9.3$). These spectra curve across the full frequency range and a low-order polynomial captures it with fewer parameters than a spline needs knots to represent; the piecewise models for these sources require knots at or near the range boundaries, which is a signal that the piecewise family is being pushed beyond its intended use. 3C286 is a tie ($\Delta\mathrm{BIC} \approx 0$): its spectrum is well represented by both a third-order polynomial and a single-knot natural cubic.
+
+The remaining sources (3C144, 3C295, 3C353, 3C405, 3C461) are within $|\Delta\mathrm{BIC}| \le 6$ of a tie; for several of these the piecewise model is marginally preferred and provides a localised break frequency that the polynomial does not.
+
+The southern-hemisphere calibrator J1939$-$6342 provides a useful contrast. Its spectrum is smooth and nearly power-law over the ATCA band ($0.41$--$8.64$~GHz), and the two model classes are indistinguishable ($\Delta\mathrm{BIC} \approx 0$): a third-order polynomial and a single-knot natural cubic (knot at $0.54$~GHz) give the same BIC ($11.9$). This is the expected behaviour for a bright, compact calibrator whose spectrum shows no pronounced break: neither model class is favoured, and the piecewise knot simply marks a gentle curvature change rather than a physical spectral-index break. J1939$-$6342 thus anchors the southern end of the sample and confirms that the piecewise models reduce to the polynomial where the spectrum is genuinely smooth, rather than introducing spurious breaks.
+
+The second southern calibrator, J0408$-$6545, behaves differently. Its spectrum is smooth but strongly \emph{curved} over the wide $0.84$--$22$~GHz baseline, steepening from $\alpha \approx -0.35$ to $\alpha \approx -0.64$. The quadratic polynomial is preferred (BIC $8.7$), with the single-knot natural cubic close behind (BIC $9.6$, $\Delta\mathrm{BIC} = +1.0$); the higher-order polynomials and multi-knot piecewise models are all penalised by the BIC. J0408$-$6545 is the clearest example in the sample of a spectrum that is genuinely well described by a low-order global model, and it provides a clean contrast to the peaked spectrum of J1939$-$6342, which is analysed as a changepoint in Section~3.3.
 
 \begin{table*}
   \caption{Five-fold cross-validated $\chi^2$ (summed over held-out points) for the best polynomial and best piecewise model of each source. The fold assignment is deterministic (a seeded random shuffle; see \texttt{generate\_cv.py}), so these numbers are reproducible from the repository. Negative $\Delta$ favours the piecewise model. Cross-validated $\chi^2$ is generally larger than the in-sample values of Table~\ref{tab:catalogue}. For the piecewise models a held-out point that falls outside the training frequency range is scored with a higher-order global polynomial rather than the extrapolating spline (Section~2.2); points where even that is unreliable are excluded, so a single badly placed fold cannot dominate the total.}
@@ -220,27 +235,21 @@ Figure~\ref{fig:fits} shows five representative cases. J0133$-$3629 (top left) i
 
 \subsection{Changepoints as physical parameters}
 
-A distinct advantage of the piecewise-linear models is that the knot positions are \emph{spectral breaks}---the frequencies at which the spectral index changes (Section~2.1.3). Such breaks arise from synchrotron self-absorption at low frequencies~\citep{pacholczyk1970radio}, from the transition to the optically thin regime in compact sources~\citep{odea1998compact}, and from radiative ageing of the relativistic electron population at high frequencies~\citep{JaffePerola1973, murgia2003spectral}. They are physically meaningful quantities that the polynomial model does not expose. Figure~\ref{fig:changepoint} shows the Bayesian changepoint posterior for J0133$-$3629: fitting a broken power law $\log S = a + b\log\nu + c\,w\,\mathrm{softplus}((\log\nu - \log\nu_{\mathrm{cp}})/w)$, in which $c$ is the change in spectral index across the break and $w$ its smooth-transition width, the posterior localises the break at $\nu_{\mathrm{cp}} = 0.51$~GHz with a $68\%$ credible interval of $[0.50, 0.53]$~GHz, in good agreement with the least-squares piecewise-linear knot near $0.5$~GHz. The agreement between the two independent approaches---least-squares knot placement and Bayesian changepoint inference---supports the interpretation of the knot as a physical spectral break. For sources with multiple breaks (e.g.\ 3C348 at $0.46$, $1.64$ and $5.64$~GHz) the piecewise model provides a compact, interpretable summary of the spectral structure.
+A distinct advantage of the piecewise-linear models is that the knot positions are \emph{spectral breaks}---the frequencies at which the spectral index changes (Section~2.1.3). Such breaks arise from synchrotron self-absorption at low frequencies~\citep{pacholczyk1970radio}, from the transition to the optically thin regime in compact sources~\citep{odea1998compact}, and from radiative ageing of the relativistic electron population at high frequencies~\citep{JaffePerola1973, murgia2003spectral}. They are physically meaningful quantities that the polynomial model does not expose.
+
+\nonfig{0.7}{fig_changepoint.pdf}{Bayesian changepoint inference for J0133$-$3629. The Bayesian changepoint posterior median (solid) with its $68\%$ credible band (shaded) and the $68\%$ credible interval on the break frequency (vertical shaded region) localise the spectral break near $0.5$~GHz, in agreement with the piecewise-linear least-squares fit (dashed) and its knot (dotted).}{fig:changepoint}
+
+Figure~\ref{fig:changepoint} shows the Bayesian changepoint posterior for J0133$-$3629: fitting a broken power law $\log S = a + b\log\nu + c\,w\,\mathrm{softplus}((\log\nu - \log\nu_{\mathrm{cp}})/w)$, in which $c$ is the change in spectral index across the break and $w$ its smooth-transition width, the posterior localises the break at $\nu_{\mathrm{cp}} = 0.51$~GHz with a $68\%$ credible interval of $[0.50, 0.53]$~GHz, in good agreement with the least-squares piecewise-linear knot near $0.5$~GHz. The agreement between the two independent approaches---least-squares knot placement and Bayesian changepoint inference---supports the interpretation of the knot as a physical spectral break. For sources with multiple breaks (e.g.\ 3C348 at $0.46$, $1.64$ and $5.64$~GHz) the piecewise model provides a compact, interpretable summary of the spectral structure.
 
 \subsubsection{Locating the peak frequency of a GPS spectrum}
 
 The changepoint model also provides a natural way to locate the \emph{peak} frequency of a gigahertz-peaked-spectrum (GPS) source, for which the spectrum rises to a maximum and then falls because of synchrotron self-absorption at low frequencies~\citep{pacholczyk1970radio, odea1998compact}. In the broken-power-law parameterisation the slope below the break is $b$ and above it is $b + c$, so a peak (a turnover from a rising to a falling spectrum) corresponds to a negative $c$. The peak frequency is then the frequency at which the posterior-predictive spectrum is maximum, which we obtain by evaluating the posterior on a grid of log-frequencies and taking the argument of the maximum of each draw.
 
-We illustrate this with the southern calibrator J1939$-$6342, which is a GPS source: its spectrum rises from $6.2$~Jy at $0.41$~GHz to a maximum near $1.4$~GHz and then falls to $2.8$~Jy at $8.6$~GHz (Figure~\ref{fig:gps}). Fitting the changepoint model to the Reynolds~\cite{reynolds1994revised} measurements, the posterior localises the break (turnover) at $\nu_{\mathrm{cp}} = 1.38$~GHz with a $68\%$ credible interval of $[1.26, 1.49]$~GHz and a spectral-index change of $c = -2.16$ (Figure~\ref{fig:gps}). The peak of the posterior-predictive spectrum is at $1.35$~GHz with a $68\%$ credible interval of $[1.29, 1.41]$~GHz, in agreement with the break frequency and with the maximum of the measured spectrum. This demonstrates that the changepoint machinery, originally introduced for spectral-index breaks, also recovers the physically distinct GPS turnover frequency, and does so with a properly quantified uncertainty.
+We illustrate this with the southern calibrator J1939$-$6342, which is a GPS source: its spectrum rises from $6.2$~Jy at $0.41$~GHz to a maximum near $1.4$~GHz and then falls to $2.8$~Jy at $8.6$~GHz (Figure~\ref{fig:gps}).
 
-\begin{figure}
-    \centering
-    \includegraphics[width=\linewidth]{fig_gps_j1939.pdf}
-    \caption{Bayesian changepoint inference for the GPS calibrator J1939$-$6342. The spectrum rises to a peak and then falls; the changepoint model localises the turnover at $1.38$~GHz (vertical dash--dot line, $68\%$ interval $[1.26, 1.49]$~GHz) with spectral-index change $c = -2.16$. The peak of the posterior-predictive spectrum (star) is at $1.35$~GHz ($68\%$ interval $[1.29, 1.41]$~GHz), consistent with the break and with the maximum of the measured data.}
-    \label{fig:gps}
-\end{figure}
+\nonfig{0.7}{fig_gps_j1939.pdf}{Bayesian changepoint inference for the GPS calibrator J1939$-$6342. The spectrum rises to a peak and then falls; the changepoint model localises the turnover at $1.38$~GHz (vertical dash--dot line with the shaded $68\%$ interval $[1.26, 1.49]$~GHz) with spectral-index change $c = -2.16$. The peak of the posterior-predictive spectrum (star) is at $1.35$~GHz ($68\%$ interval $[1.29, 1.41]$~GHz), consistent with the break and with the maximum of the measured data.}{fig:gps}
 
-\begin{figure}
-    \centering
-    \includegraphics[width=\linewidth]{fig_changepoint.pdf}
-    \caption{Bayesian changepoint inference for J0133$-$3629. The piecewise-linear least-squares fit (dashed), the Bayesian changepoint posterior median (solid) with its $68\%$ credible band (shaded), and the $68\%$ credible interval on the break frequency (vertical shaded region) all localise the spectral break near $0.5$~GHz.}
-    \label{fig:changepoint}
-\end{figure}
+Fitting the changepoint model to the Reynolds~\cite{reynolds1994revised} measurements, the posterior localises the break (turnover) at $\nu_{\mathrm{cp}} = 1.38$~GHz with a $68\%$ credible interval of $[1.26, 1.49]$~GHz and a spectral-index change of $c = -2.16$ (Figure~\ref{fig:gps}). The peak of the posterior-predictive spectrum is at $1.35$~GHz with a $68\%$ credible interval of $[1.29, 1.41]$~GHz, in agreement with the break frequency and with the maximum of the measured spectrum. This demonstrates that the changepoint machinery, originally introduced for spectral-index breaks, also recovers the physically distinct GPS turnover frequency, and does so with a properly quantified uncertainty.
 
 \section{Discussion \& Conclusions}
 
