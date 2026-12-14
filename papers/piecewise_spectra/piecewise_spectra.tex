@@ -17,6 +17,7 @@
 % \usepackage{subcaption}  % not installed
 \usepackage{longtable}
 \usepackage{caption}	% \captionof for non-floating figures
+\usepackage{subcaption}	% subfigure captions for multi-panel figures
 
 % \lstset removed (listings not installed)
 
@@ -211,25 +212,47 @@ J0408$-$6545 & N=2 & 3 & NC1 & 7 & +4 \\
 
 \subsection{Illustrative fits}
 
-Figure~\ref{fig:fits} shows five representative cases. J0133$-$3629 (top left) is a narrow-range source whose spectrum has a clear break near $0.5$~GHz; the piecewise linear model places its single knot there. A one-knot piecewise-linear model has four parameters ($K+2$ with $K=1$), the same as a quadratic polynomial, and fits this source markedly better than the quadratic (BIC $4267$ versus $4479$), though not quite as well as the sixth-order polynomial that is displayed (BIC $4229$); the strongest preference in the catalogue is for the three-knot piecewise-linear model (BIC $2863$, $\Delta\mathrm{BIC} = -1366$), which we caution is inflated by the strongly underestimated low-frequency errors of this source (Section~4). 3C196 (top right) spans $0.07$--$48$~GHz and has a pronounced steepening near $1.8$~GHz; the natural cubic model captures it with one interior knot where the polynomial needs order six. 3C147 (bottom left) is the opposite case: a smooth, globally curved spectrum for which the polynomial is strongly preferred and the piecewise model is forced to place knots at the range boundaries. 3C286 (bottom left) is the tie case, where a third-order polynomial and a single-knot natural cubic are indistinguishable. J1939$-$6342 (bottom right) is the southern-hemisphere calibrator: its smooth ATCA-band spectrum is equally well described by a third-order polynomial and a single-knot natural cubic, confirming that the piecewise family reduces to the polynomial where the spectrum is genuinely smooth.
+Figure~\ref{fig:fits} shows six representative cases. J0133$-$3629 (top left) is a narrow-range source whose spectrum has a clear break near $0.5$~GHz; the piecewise linear model places its single knot there. A one-knot piecewise-linear model has four parameters ($K+2$ with $K=1$), the same as a quadratic polynomial, and fits this source markedly better than the quadratic (BIC $4267$ versus $4479$), though not quite as well as the sixth-order polynomial that is displayed (BIC $4229$); the strongest preference in the catalogue is for the three-knot piecewise-linear model (BIC $2863$, $\Delta\mathrm{BIC} = -1366$), which we caution is inflated by the strongly underestimated low-frequency errors of this source (Section~4). 3C196 (top right) spans $0.07$--$48$~GHz and has a pronounced steepening near $1.8$~GHz; the natural cubic model captures it with one interior knot where the polynomial needs order six. 3C147 (bottom left) is the opposite case: a smooth, globally curved spectrum for which the polynomial is strongly preferred and the piecewise model is forced to place knots at the range boundaries. 3C286 (bottom left) is the tie case, where a third-order polynomial and a single-knot natural cubic are indistinguishable. J1939$-$6342 (bottom middle) is the southern-hemisphere calibrator: its smooth ATCA-band spectrum is equally well described by a third-order polynomial and a single-knot natural cubic, confirming that the piecewise family reduces to the polynomial where the spectrum is genuinely smooth. J0408$-$6545 (bottom right) is the second southern calibrator and the MeerKAT bandpass source: its smooth, strongly curved spectrum is best described by the quadratic polynomial, with the single-knot natural cubic close behind.
 
 \begin{figure*}
     \centering
-    \begin{tabular}{@{}ccc@{}}
-    \includegraphics[width=0.32\linewidth]{fig_j0133.pdf} &
-    \includegraphics[width=0.32\linewidth]{fig_3c196.pdf} &
-    \includegraphics[width=0.32\linewidth]{fig_3c147.pdf} \\
-    (a) J0133$-$3629: piecewise break at $0.51$~GHz &
-    (b) 3C196: natural cubic captures the $1.8$~GHz steepening &
-    (c) 3C147: polynomial preferred \\
-    \includegraphics[width=0.32\linewidth]{fig_3c286.pdf} &
-    \includegraphics[width=0.32\linewidth]{fig_j1939.pdf} &
-    \\
-    (d) 3C286: tie between the two models &
-    (e) J1939$-$6342: southern calibrator, smooth spectrum &
-    \\
-    \end{tabular}
-    \caption{Polynomial (solid) versus piecewise (dashed) fits for representative calibrators. Data points are the catalogue measurements with their quoted uncertainties. (a) J0133$-$3629: the piecewise model places its break at $0.51$~GHz and is preferred by BIC. (b) 3C196: the natural cubic captures the steepening near $1.8$~GHz with one knot where the polynomial needs order six. (c) 3C147: a smooth globally curved spectrum; the polynomial is strongly preferred. (d) 3C286: a tie between a third-order polynomial and a single-knot natural cubic. (e) J1939$-$6342: the southern-hemisphere calibrator, whose smooth ATCA-band spectrum is equally well described by a third-order polynomial and a single-knot natural cubic.}
+    \begin{subfigure}[b]{0.32\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{fig_j0133.pdf}
+        \caption{J0133$-$3629: piecewise break at $0.51$~GHz}
+        \label{fig:fits:j0133}
+    \end{subfigure}\hfill
+    \begin{subfigure}[b]{0.32\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{fig_3c196.pdf}
+        \caption{3C196: natural cubic captures the $1.8$~GHz steepening}
+        \label{fig:fits:3c196}
+    \end{subfigure}\hfill
+    \begin{subfigure}[b]{0.32\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{fig_3c147.pdf}
+        \caption{3C147: polynomial preferred}
+        \label{fig:fits:3c147}
+    \end{subfigure}\\[6pt]
+    \begin{subfigure}[b]{0.32\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{fig_3c286.pdf}
+        \caption{3C286: tie between the two models}
+        \label{fig:fits:3c286}
+    \end{subfigure}\hfill
+    \begin{subfigure}[b]{0.32\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{fig_j1939.pdf}
+        \caption{J1939$-$6342: southern calibrator, smooth spectrum}
+        \label{fig:fits:j1939}
+    \end{subfigure}\hfill
+    \begin{subfigure}[b]{0.32\linewidth}
+        \centering
+        \includegraphics[width=\linewidth]{fig_j0408.pdf}
+        \caption{J0408$-$6545: smooth curved spectrum, polynomial preferred}
+        \label{fig:fits:j0408}
+    \end{subfigure}
+    \caption{Polynomial (solid) versus piecewise (dashed) fits for representative calibrators. Data points are the catalogue measurements with their quoted uncertainties. (a) J0133$-$3629: the piecewise model places its break at $0.51$~GHz and is preferred by BIC. (b) 3C196: the natural cubic captures the steepening near $1.8$~GHz with one knot where the polynomial needs order six. (c) 3C147: a smooth globally curved spectrum; the polynomial is strongly preferred. (d) 3C286: a tie between a third-order polynomial and a single-knot natural cubic. (e) J1939$-$6342: the southern-hemisphere calibrator, whose smooth ATCA-band spectrum is equally well described by a third-order polynomial and a single-knot natural cubic. (f) J0408$-$6545: the MeerKAT bandpass calibrator; its smooth, strongly curved spectrum is best described by the quadratic polynomial, with the single-knot natural cubic close behind.}
     \label{fig:fits}
 \end{figure*}
 

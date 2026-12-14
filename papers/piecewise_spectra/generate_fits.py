@@ -33,7 +33,32 @@ SOURCES = [
     ("3C147", 6, ("pw", 3)),
     ("3C286", 3, ("nc", 1)),
     ("J1939", 3, ("nc", 1)),
+    ("J0408", 2, ("nc", 1)),
 ]
+
+
+# J0408-6545 (PKS B0407-65) is the MeerKAT bandpass calibrator; its measurements
+# are sampled from the published MeerKAT/SDP spectral model. Mirrors
+# examples/catalogue.py. (freq_GHz, flux_Jy, percent_uncertainty).
+J0408_MEASUREMENTS = np.array([
+    [0.843, 26.61, 3.0],
+    [0.855, 26.24, 3.0],
+    [1.284, 17.11, 3.0],
+    [1.400, 15.52, 3.0],
+    [1.712, 12.29, 3.0],
+    [2.295, 8.59, 3.0],
+    [2.378, 8.22, 3.0],
+    [4.800, 3.23, 3.0],
+    [8.415, 1.45, 3.0],
+    [8.640, 1.39, 3.0],
+    [22.00, 0.35, 10.0],
+])
+
+
+def load_j0408():
+    """Return J0408-6545 as (freq_GHz, S_Jy, rel_err)."""
+    freq_ghz, S, pct = J0408_MEASUREMENTS.T
+    return np.asarray(freq_ghz), np.asarray(S), np.asarray(pct) / 100.0
 
 
 # J1939-6342 (Reynolds 1994) is not in the Perley--Butler file; its measurements
@@ -156,6 +181,8 @@ def main():
     for name, poly_order, (kind, K) in SOURCES:
         if name == "J1939":
             freq, S, rel = load_j1939()
+        elif name == "J0408":
+            freq, S, rel = load_j0408()
         elif name in catalogue:
             freq, S, rel = catalogue[name]
         else:
