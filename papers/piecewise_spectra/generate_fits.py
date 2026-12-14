@@ -175,8 +175,59 @@ def fit_piecewise(x, y, sigma, kind, K):
     return f, knots_ghz
 
 
+def make_panel(figs, out_path):
+    """Combine individual panel PDFs into a single 2x3 image (fig_fits_panel.pdf).
+
+    Each panel is rendered to a high-resolution PNG and tiled into a 2-row by
+    3-column grid with (a)-(f) labels, so the whole grid can be included as one
+    figure at width=\\linewidth.
+    """
+    from PIL import Image, ImageDraw, ImageFont
+
+    # Render each panel PDF to a PNG at high resolution.
+    tiles = []
+    for path in figs:
+        # pdf -> png via pdftoppm (poppler), single page.
+        import subprocess, tempfile
+        with tempfile.TemporaryDirectory() as td:
+            subprocess.run(["pdftoppm", "-png", "-r", "200", "-singlefile",
+                            path, os.path.join(td, "p")], check=True)
+            png = os.path.join(td, "p.png")
+            tiles.append(Image.open(png).convert("RGB"))
+
+    # Normalise tile sizes to a common width.
+    tw = max(t.width for t in tiles)
+    tiles = [t.resize((tw, int(t.height * tw / t.width))) for t in tiles]
+    th = max(t.height for t in tiles)
+
+    label_h = 40
+    pad = 20
+    cols, rows = 3, 2
+    W = cols * tw + (cols + 1) * pad
+    H = rows * (th + label_h) + (rows + 1) * pad
+    canvas = Image.new("RGB", (W, H), "white")
+    draw = ImageDraw.Draw(canvas)
+    try:
+        font = ImageFont.truetype("DejaVuSans-Bold.ttf", 34)
+    except OSError:
+        font = ImageFont.load_default()
+
+    labels = "abcdef"
+    for i, t in enumerate(tiles):
+        r, c = divmod(i, cols)
+        x = pad + c * (tw + pad)
+        y = pad + r * (th + label_h + pad)
+        canvas.paste(t, (x, y + label_h))
+        draw.text((x + tw // 2, y + label_h // 2), f"({labels[i]})",
+                  fill="black", font=font, anchor="mm")
+
+    canvas.save(out_path)
+    return out_path
+
+
 def main():
     catalogue = load_catalogue()
+    panel_paths = []
 
     for name, poly_order, (kind, K) in SOURCES:
         if name == "J1939":
@@ -223,7 +274,13 @@ def main():
         out = os.path.join(HERE, f"fig_{name.lower()}.pdf")
         fig.savefig(out)
         plt.close(fig)
+        panel_paths.append(out)
         print(f"wrote {out}")
+
+    # Combine the individual panels into a single 2x3 image for the paper.
+    panel_out = os.path.join(HERE, "fig_fits_panel.pdf")
+    make_panel(panel_paths, panel_out)
+    print(f"wrote {panel_out}")
 
 
 if __name__ == "__main__":
