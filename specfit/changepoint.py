@@ -363,7 +363,21 @@ def plot_changepoint(idata, freq, mu, sigma, nu0, outfile=None,
                     color="C1", alpha=0.25, label="68% credible band",
                     zorder=2)
 
+    # Draw each break's location as a vertical line at its median, with the 68%
+    # credible interval shown as a shaded band spanning [cp_lo, cp_hi]. The band
+    # is a filled polygon at the break's flux level so it reads as an interval on
+    # the frequency axis, not just a number in the legend.
+    # Find a representative flux level for the band: the posterior-median curve
+    # value at the break location.
+    med_curve = np.exp(curve["median"])
     for j in range(cp.size):
+        # Interpolate the median curve at the break frequency (in x units).
+        x_at_cp = np.log(cp[j] * 1e9 / nu0)
+        y_at_cp = float(np.interp(x_at_cp, x_grid, med_curve))
+        # Shaded band: the 68% credible interval of the break location.
+        ax.fill_between([cp_lo[j], cp_hi[j]], [y_at_cp * 0.9], [y_at_cp * 1.1],
+                        color="C3", alpha=0.35, zorder=3,
+                        label=(f"break {j + 1} 68% CI"))
         ax.axvline(cp[j], color="C3", ls="-.", alpha=0.8,
                    label=(f"break {j + 1}: {cp[j]:.2f} GHz "
                           f"[{cp_lo[j]:.2f}, {cp_hi[j]:.2f}], "

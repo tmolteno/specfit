@@ -297,6 +297,36 @@ def test_changepoint_peak_locates_gps_turnover():
            abs(peak["peak_median"] - cp_ghz * 1e9) < 0.5e9
 
 
+def test_changepoint_plot_shows_break_credible_band(fitted_j0133_like):
+    """plot_changepoint draws a shaded band for each break's location interval.
+
+    The break frequency is a single value, but its posterior location has a 68%
+    credible interval; that interval must be drawn as a visible shaded band (a
+    filled polygon spanning cp_lo..cp_hi at the break's flux level), not merely
+    quoted in the legend.
+    """
+    idata, _, (freq, S, sigma, nu0) = fitted_j0133_like
+    import matplotlib.pyplot as plt
+    summ = sf.changepoint_summary(idata)
+    fig, ax = sf.plot_changepoint(idata, freq, S, sigma, nu0)
+
+    # A filled polygon (the credible band) must be present beyond the model band.
+    from matplotlib.collections import FillBetweenPolyCollection
+    fills = [c for c in ax.collections if isinstance(c, FillBetweenPolyCollection)]
+    assert len(fills) >= 2, "expected a model band plus a break credible band"
+
+    # One fill must span the break's 68% location interval in the data's x units.
+    cp_lo, cp_hi = summ["cp_lo"][0] / 1e9, summ["cp_hi"][0] / 1e9
+    found = False
+    for p in fills:
+        xs = np.asarray(p.get_paths()[0].vertices)[:, 0]
+        if xs.min() <= cp_lo + 1e-6 and xs.max() >= cp_hi - 1e-6:
+            found = True
+            break
+    assert found, "credible band does not span the break location interval"
+    plt.close(fig)
+
+
 def test_changepoint_plot_uses_ghz_for_data_and_markers(fitted_j0133_like):
     """plot_changepoint renders the data, curve and markers all in GHz.
 
